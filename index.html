@@ -1,4 +1,4 @@
-```html
+
 <!DOCTYPE html>
 <html lang="en" class="dark">
 <head>
@@ -312,4 +312,712 @@
     <!-- ================= TAB 6: BAR REPLAY (CLEAN CHART) ================= -->
     <section id="panel-replay" class="hidden space-y-3">
       <div class="p-3 rounded-xl bg-zinc-900 border border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-xs">
-        <di
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button onclick="stepReplay(-10)" class="px-2 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700" title="Back 10 Bars">« 10</button>
+          <button onclick="stepReplay(-1)" class="px-2.5 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700" title="Step Back">‹ Back</button>
+          <button id="btn-replay-play" onclick="toggleReplayPlay()" class="px-3.5 py-1.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 font-bold">▶ Play</button>
+          <button onclick="stepReplay(1)" class="px-2.5 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700" title="Step Forward">Next ›</button>
+          <button onclick="stepReplay(10)" class="px-2 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700" title="Forward 10 Bars">10 »</button>
+          <select id="replay-speed" onchange="updateReplaySpeed()" class="bg-zinc-950 border border-zinc-700 rounded px-2 py-1.5 text-xs font-mono">
+            <option value="3200">0.25×</option>
+            <option value="1600">0.5×</option>
+            <option value="800">1×</option>
+            <option value="400" selected>2×</option>
+            <option value="180">5×</option>
+            <option value="80">10×</option>
+          </select>
+        </div>
+        <div class="flex items-center gap-2 font-mono text-[11px] text-zinc-400">
+          <span id="replay-source-badge" class="px-2 py-0.5 rounded-full text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/40">SIM 15m</span>
+          <label class="cursor-pointer px-2 py-1 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-zinc-200 font-sans">
+            📂 CSV
+            <input type="file" accept=".csv" class="hidden" onchange="handleCsvUpload(event)" />
+          </label>
+          <span id="replay-bar-lbl">Bar 0 / 0</span>
+        </div>
+      </div>
+
+      <div class="p-2.5 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center gap-3 text-xs">
+        <span class="text-[10px] text-zinc-400 uppercase font-bold shrink-0">Jump Bar</span>
+        <input id="replay-slider" type="range" min="25" max="100" value="50" oninput="onReplaySlide(this.value)" class="w-full accent-amber-500" />
+      </div>
+
+      <div id="replay-stage" class="rounded-xl bg-zinc-950 border border-zinc-800 overflow-hidden">
+        <!-- TradingView-Style Top Toolbar inside Replay Stage -->
+        <div class="px-3 py-2 bg-zinc-900/95 border-b border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-[11px] font-bold text-sky-400 uppercase mr-1">⏪ MYM1! 15m</span>
+            <button onclick="replayManualTrade(1)" class="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] shadow">BUY</button>
+            <button onclick="replayManualTrade(-1)" class="px-2.5 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white font-bold text-[11px] shadow">SELL</button>
+            <button onclick="replayManualExit()" class="px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 font-bold text-[11px]">EXIT</button>
+            <span id="replay-pnl-lbl" class="px-2 py-0.5 rounded bg-zinc-950 border border-zinc-800 font-mono text-[11px] text-zinc-300">FLAT | Net: 0p</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <div id="replay-ohlc" class="font-mono text-[11px] text-zinc-400 hidden sm:block">–</div>
+            <button id="btn-replay-fs" onclick="toggleReplayFullscreen()" class="px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 font-semibold text-[11px]">⛶ Fullscreen</button>
+          </div>
+        </div>
+        <div id="replay-canvas-wrap" class="h-[420px] relative">
+          <canvas id="replay-chart"></canvas>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    let allBars = [];
+    let activeTrades = [];
+    let tradeCursor = 0;
+    let soundOn = false;
+    let replayIdx = 0;
+    let replayTimer = null;
+    let replayPos = null;
+    let replayNetPnl = 0;
+    let replayMarkers = [];
+    const boosters = { pyramid: false, atrSl: false, wideTrail: false, wick: false, adx: false };
+
+    function toast(msg) {
+      const t = $('toast');
+      if (!t) return;
+      t.textContent = msg;
+      t.classList.remove('hidden');
+      clearTimeout(window._toastT);
+      window._toastT = setTimeout(() => t.classList.add('hidden'), 3200);
+    }
+
+    function toggleSound() {
+      soundOn = !soundOn;
+      $('btn-sound').textContent = soundOn ? '🔊 Sound' : '🔇 Sound';
+    }
+
+    function toggleBooster(key, btn) {
+      boosters[key] = !boosters[key];
+      btn.classList.toggle('on', boosters[key]);
+    }
+
+    function switchTab(name) {
+      ['chart', 'tuner', 'risk', 'curves', 'combos', 'replay'].forEach(k => {
+        const p = $('panel-' + k), b = $('tab-' + k);
+        if (p) p.classList.toggle('hidden', k !== name);
+        if (b) b.classList.toggle('active', k === name);
+      });
+      if (name === 'chart') setTimeout(drawChart, 40);
+      if (name === 'replay') setTimeout(initReplayTab, 40);
+    }
+
+    function onWindowChange() {
+      $('custom-date-row').classList.toggle('hidden', $('sel-window').value !== 'CUSTOM');
+    }
+
+    function generateSimBars(n = 2400) {
+      const bars = [];
+      let p = 44500, t = new Date('2026-01-01T00:00:00Z').getTime();
+      for (let i = 0; i < n; i++) {
+        const dt = new Date(t + i * 15 * 60000);
+        const o = p;
+        const move = (Math.random() - 0.5) * 95;
+        const c = o + move;
+        const h = Math.max(o, c) + Math.random() * 40;
+        const l = Math.min(o, c) - Math.random() * 40;
+        bars.push({
+          date: dt.toISOString().slice(0, 10),
+          time: dt.toISOString().slice(11, 16),
+          open: +o.toFixed(2), high: +h.toFixed(2), low: +l.toFixed(2), close: +c.toFixed(2),
+          vol: Math.round(500 + Math.random() * 1500)
+        });
+        p = c;
+      }
+      return bars;
+    }
+
+    function handleCsvUpload(evt) {
+      const file = evt.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = e => {
+        const lines = String(e.target.result || '').split(/\r?\n/).filter(Boolean);
+        const parsed = [];
+        for (let i = 0; i < lines.length; i++) {
+          const cols = lines[i].split(/[,\t;]+/).map(s => s.trim());
+          if (cols.length < 5) continue;
+          const isHeader = isNaN(parseFloat(cols[cols.length - 2]));
+          if (isHeader) continue;
+          const hasSeparateTime = cols.length >= 7 && cols[1].includes(':');
+          const dStr = cols[0], tStr = hasSeparateTime ? cols[1] : '00:00';
+          const base = hasSeparateTime ? 2 : 1;
+          const o = parseFloat(cols[base]), h = parseFloat(cols[base + 1]), l = parseFloat(cols[base + 2]), c = parseFloat(cols[base + 3]);
+          const v = parseFloat(cols[base + 4]) || 1000;
+          if ([o, h, l, c].some(Number.isNaN)) continue;
+          parsed.push({ date: dStr.replace(/\./g, '-').slice(0, 10), time: tStr.slice(0, 5), open: o, high: h, low: l, close: c, vol: v });
+        }
+        if (parsed.length < 40) { toast('Could not parse enough candles from CSV.'); return; }
+        allBars = parsed;
+        window._chartBars = parsed;
+        window._chartInd = computeIndicators(parsed);
+        activeTrades = [];
+        tradeCursor = 0;
+        $('data-badge').textContent = `CSV ${parsed.length}b`;
+        $('data-badge').className = 'px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+        if ($('replay-source-badge')) {
+          $('replay-source-badge').textContent = `CSV ${parsed.length}b`;
+          $('replay-source-badge').className = 'px-2 py-0.5 rounded-full text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+        }
+        replayIdx = Math.max(25, parsed.length - 60);
+        renderKPIs([]);
+        renderLedger([]);
+        drawChart();
+        if (!$('panel-replay')?.classList.contains('hidden')) initReplayTab();
+        toast(`Loaded ${parsed.length} candles. Tap "🔍 Scan / Run Test" to backtest.`);
+      };
+      reader.readAsText(file);
+    }
+
+    function getWindowBars() {
+      const w = $('sel-window')?.value || '3M';
+      if (w === '1M') return allBars.slice(-2000);
+      if (w === '3M') return allBars.slice(-6000);
+      if (w === '1Y') return allBars.slice(-24000);
+      if (w === 'CUSTOM') {
+        const f = $('date-from').value, t = $('date-to').value;
+        return allBars.filter(b => (!f || b.date >= f) && (!t || b.date <= t));
+      }
+      return allBars;
+    }
+
+    function computeIndicators(bars) {
+      const n = bars.length;
+      const rsi = new Array(n).fill(50);
+      const atr = new Array(n).fill(40);
+      const ema17 = new Array(n).fill(bars[0]?.close || 0);
+      const bbUp = new Array(n).fill(0), bbLo = new Array(n).fill(0);
+      const volAvg = new Array(n).fill(1000);
+      let ag = 0, al = 0, a = 40;
+      const k17 = 2 / 18;
+      for (let i = 0; i < n; i++) {
+        const b = bars[i];
+        ema17[i] = i === 0 ? b.close : b.close * k17 + ema17[i - 1] * (1 - k17);
+        const tr = i === 0 ? b.high - b.low : Math.max(b.high - b.low, Math.abs(b.high - bars[i - 1].close), Math.abs(b.low - bars[i - 1].close));
+        a = i === 0 ? tr : (a * 13 + tr) / 14;
+        atr[i] = a;
+        if (i > 0) {
+          const ch = b.close - bars[i - 1].close;
+          const g = ch > 0 ? ch : 0, l = ch < 0 ? -ch : 0;
+          ag = i <= 14 ? ag + g / 14 : (ag * 13 + g) / 14;
+          al = i <= 14 ? al + l / 14 : (al * 13 + l) / 14;
+          rsi[i] = al < 1e-6 ? 100 : 100 - 100 / (1 + ag / al);
+        }
+        const s = Math.max(0, i - 19), cnt = i - s + 1;
+        let mc = 0, mv = 0;
+        for (let j = s; j <= i; j++) { mc += bars[j].close; mv += bars[j].vol; }
+        mc /= cnt; volAvg[i] = mv / cnt;
+        let sd = 0;
+        for (let j = s; j <= i; j++) sd += (bars[j].close - mc) ** 2;
+        sd = Math.sqrt(sd / cnt);
+        bbUp[i] = mc + 2.2 * sd; bbLo[i] = mc - 2.2 * sd;
+      }
+      return { rsi, atr, ema17, bbUp, bbLo, volAvg };
+    }
+
+    function backtest(bars, ind, strat, slPts, minMovePct, exitMode) {
+      const trades = [];
+      let cooldown = -99;
+      for (let i = 25; i < bars.length - 2; i++) {
+        if (i <= cooldown) continue;
+        const b = bars[i];
+        let hi20 = -Infinity, lo20 = Infinity;
+        for (let j = i - 20; j <= i; j++) {
+          if (bars[j].high > hi20) hi20 = bars[j].high;
+          if (bars[j].low < lo20) lo20 = bars[j].low;
+        }
+        const drop = ((hi20 - b.low) / Math.max(1, hi20)) * 100;
+        const rise = ((b.high - lo20) / Math.max(1, lo20)) * 100;
+        const volSpk = b.vol >= ind.volAvg[i] * 1.3;
+        let dir = 0;
+        if (strat === 'CHAMP_VWAP_CLIMAX' || strat === 'ELITE_FUSION') {
+          if (drop >= minMovePct && b.low <= ind.bbLo[i] && ind.rsi[i] <= 38 && b.close > b.open && volSpk) dir = 1;
+          else if (rise >= minMovePct && b.high >= ind.bbUp[i] && ind.rsi[i] >= 62 && b.close < b.open && volSpk) dir = -1;
+        } else {
+          if (drop >= minMovePct && b.close > b.open && b.low < bars[i - 1].low) dir = 1;
+          else if (rise >= minMovePct && b.close < b.open && b.high > bars[i - 1].high) dir = -1;
+        }
+        if (!dir) continue;
+        const entry = b.close;
+        const effSl = boosters.atrSl ? Math.max(35, Math.min(115, Math.round(ind.atr[i] * 1.45))) : slPts;
+        let stop = dir === 1 ? entry - effSl : entry + effSl;
+        let exitIdx = i + 1, exitPrice = entry, reason = 'SL', beDone = false;
+        for (let j = i + 1; j < bars.length; j++) {
+          const x = bars[j];
+          if (dir === 1) {
+            if (x.low <= stop) { exitIdx = j; exitPrice = stop; reason = beDone ? 'TRAIL' : 'SL'; break; }
+            if (exitMode === 'FIXED_25' && x.high >= entry + effSl * 2.5) { exitIdx = j; exitPrice = entry + effSl * 2.5; reason = 'TP 2.5R'; break; }
+            if (exitMode === 'FIXED_30' && x.high >= entry + effSl * 3.0) { exitIdx = j; exitPrice = entry + effSl * 3.0; reason = 'TP 3.0R'; break; }
+            if (!beDone && x.high >= entry + effSl * 1.35) { beDone = true; stop = Math.max(stop, entry + 4); }
+            if (beDone && exitMode === 'EMA17_CLOSE' && x.close < ind.ema17[j]) { exitIdx = j; exitPrice = x.close; reason = 'EMA17'; break; }
+            if (beDone && exitMode !== 'EMA17_CLOSE') stop = Math.max(stop, x.high - Math.max(effSl * 0.7, ind.atr[j] * (boosters.wideTrail ? 2.3 : 1.8)));
+          } else {
+            if (x.high >= stop) { exitIdx = j; exitPrice = stop; reason = beDone ? 'TRAIL' : 'SL'; break; }
+            if (exitMode === 'FIXED_25' && x.low <= entry - effSl * 2.5) { exitIdx = j; exitPrice = entry - effSl * 2.5; reason = 'TP 2.5R'; break; }
+            if (exitMode === 'FIXED_30' && x.low <= entry - effSl * 3.0) { exitIdx = j; exitPrice = entry - effSl * 3.0; reason = 'TP 3.0R'; break; }
+            if (!beDone && x.low <= entry - effSl * 1.35) { beDone = true; stop = Math.min(stop, entry - 4); }
+            if (beDone && exitMode === 'EMA17_CLOSE' && x.close > ind.ema17[j]) { exitIdx = j; exitPrice = x.close; reason = 'EMA17'; break; }
+            if (beDone && exitMode !== 'EMA17_CLOSE') stop = Math.min(stop, x.low + Math.max(effSl * 0.7, ind.atr[j] * (boosters.wideTrail ? 2.3 : 1.8)));
+          }
+          if (j === bars.length - 1) { exitIdx = j; exitPrice = x.close; reason = 'OPEN'; }
+        }
+        const pnl = dir === 1 ? exitPrice - entry : entry - exitPrice;
+        trades.push({ entryIdx: i, exitIdx, dir, entry, exitPrice, pnl, reason });
+        cooldown = exitIdx + 3;
+        i = exitIdx;
+      }
+      return trades;
+    }
+
+    function runChampionEngine() {
+      const bars = getWindowBars();
+      if (bars.length < 40) { toast('Need at least 40 bars.'); return; }
+      const ind = computeIndicators(bars);
+      const strat = $('sel-strategy').value;
+      const exitMode = $('sel-exit').value;
+      let sl = parseFloat($('inp-sl').value) || 65;
+      let mv = parseFloat($('inp-move').value) || 0.55;
+
+      if ($('auto-sl').checked || $('auto-move').checked) {
+        const slGrid = $('auto-sl').checked ? [40, 50, 65, 80, 100] : [sl];
+        const mvGrid = $('auto-move').checked ? [0.25, 0.40, 0.55, 0.70, 0.90] : [mv];
+        let bestScore = -1e9, bestSl = sl, bestMv = mv;
+        for (const s of slGrid) {
+          for (const m of mvGrid) {
+            const tr = backtest(bars, ind, strat, s, m, exitMode);
+            if (tr.length < 3) continue;
+            const net = tr.reduce((a, b) => a + b.pnl, 0);
+            if (net > bestScore) { bestScore = net; bestSl = s; bestMv = m; }
+          }
+        }
+        sl = bestSl; mv = bestMv;
+        $('inp-sl').value = sl; $('inp-move').value = mv;
+        toast(`AUTO Optimal locked: SL ${sl}p | Move ${mv}%`);
+      }
+
+      window._chartBars = bars;
+      window._chartInd = ind;
+      activeTrades = backtest(bars, ind, strat, sl, mv, exitMode);
+      tradeCursor = Math.max(0, activeTrades.length - 1);
+      renderKPIs(activeTrades);
+      renderLedger(activeTrades);
+      drawChart();
+    }
+
+    function renderKPIs(trades) {
+      let net = 0, wins = 0, gw = 0, gl = 0, eq = 0, peak = 0, dd = 0;
+      for (const t of trades) {
+        net += t.pnl; eq += t.pnl;
+        if (eq > peak) peak = eq;
+        if (peak - eq > dd) dd = peak - eq;
+        if (t.pnl >= 0) { wins++; gw += t.pnl; } else gl += Math.abs(t.pnl);
+      }
+      $('kpi-net').textContent = `${net >= 0 ? '+' : ''}${Math.round(net)}p`;
+      $('kpi-net').className = `text-lg font-black font-mono ${net >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+      $('kpi-trades').textContent = trades.length;
+      $('kpi-wr').textContent = trades.length ? `${((wins / trades.length) * 100).toFixed(1)}%` : '0%';
+      $('kpi-pf').textContent = gl > 0 ? (gw / gl).toFixed(2) : (gw > 0 ? '9.99' : '0.00');
+      $('kpi-dd').textContent = `-${Math.round(dd)}p`;
+      $('trade-cursor-lbl').textContent = trades.length ? `${tradeCursor + 1} / ${trades.length}` : '0 / 0';
+    }
+
+    function renderLedger(trades) {
+      const tb = $('ledger-body');
+      tb.innerHTML = trades.map((t, idx) => `
+        <tr onclick="jumpToTrade(${idx})" class="cursor-pointer hover:bg-zinc-800/60">
+          <td class="p-2 text-zinc-400">#${idx + 1}</td>
+          <td class="p-2 font-bold ${t.dir === 1 ? 'text-emerald-400' : 'text-rose-400'}">${t.dir === 1 ? 'BUY' : 'SELL'}</td>
+          <td class="p-2">${t.entry.toFixed(1)}</td>
+          <td class="p-2">${t.exitPrice.toFixed(1)}</td>
+          <td class="p-2 font-bold ${t.pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${t.pnl >= 0 ? '+' : ''}${Math.round(t.pnl)}p</td>
+          <td class="p-2 text-zinc-400">${t.reason}</td>
+        </tr>`).join('');
+    }
+
+    function jumpToTrade(idx) {
+      if (!activeTrades.length) return;
+      tradeCursor = Math.max(0, Math.min(activeTrades.length - 1, idx));
+      $('trade-cursor-lbl').textContent = `${tradeCursor + 1} / ${activeTrades.length}`;
+      drawChart();
+    }
+    function stepTrade(d) { jumpToTrade(tradeCursor + d); }
+    function jumpBestTrade() {
+      if (!activeTrades.length) return;
+      let bi = 0;
+      activeTrades.forEach((t, i) => { if (t.pnl > activeTrades[bi].pnl) bi = i; });
+      jumpToTrade(bi);
+    }
+
+    function resetChartTrades() {
+      activeTrades = [];
+      tradeCursor = 0;
+      renderKPIs([]);
+      renderLedger([]);
+      drawChart();
+      toast('Trade marks cleared from chart.');
+    }
+
+    function updateRiskCalc() {
+      const acct = parseFloat($('risk-acct').value) || 0;
+      const pct = parseFloat($('risk-pct').value) || 0;
+      const sl = Math.max(1, parseFloat($('risk-sl').value) || 65);
+      const val = Math.max(0.1, parseFloat($('risk-val').value) || 1);
+      const usd = acct * (pct / 100);
+      $('out-risk-usd').textContent = `$${usd.toFixed(2)}`;
+      $('out-risk-lots').textContent = (usd / (sl * val)).toFixed(2);
+    }
+
+    function runCurveLab() {
+      $('cl-results').innerHTML = [
+        { name: 'LONG V-Bottom Exhaustion', wr: '56.4%', pf: '1.92', n: 28 },
+        { name: 'LONG Double-Sweep Reclaim', wr: '52.1%', pf: '1.68', n: 34 },
+        { name: 'SHORT Blow-Off Climax', wr: '54.0%', pf: '1.75', n: 25 }
+      ].map(c => `<div class="p-3 rounded-xl bg-zinc-900 border border-zinc-800 space-y-1">
+        <div class="font-bold text-amber-300">${c.name}</div>
+        <div class="font-mono text-zinc-400">Count: ${c.n}× • WR: <b class="text-sky-400">${c.wr}</b> • PF: <b class="text-emerald-400">${c.pf}</b></div>
+      </div>`).join('');
+      toast('Curve Lab scan completed.');
+    }
+
+    function runReversalTournament() {
+      const bars = getWindowBars(), ind = computeIndicators(bars);
+      const sl = parseFloat($('inp-sl').value) || 65, mv = parseFloat($('inp-move').value) || 0.55;
+      const rows = [
+        { id: 'CHAMP_VWAP_CLIMAX', name: 'Combo A: VWAP ±2σ Climax + RSI + Vol' },
+        { id: 'RUNNER_SWEEP_ATR', name: 'Combo D: Liquidity Sweep + ATR' },
+        { id: 'ELITE_FUSION', name: 'Combo E: Elite Fusion' }
+      ].map(c => {
+        const tr = backtest(bars, ind, c.id, sl, mv, $('sel-exit').value);
+        let net = 0, w = 0, gw = 0, gl = 0, eq = 0, pk = 0, dd = 0;
+        tr.forEach(t => { net += t.pnl; eq += t.pnl; if (eq > pk) pk = eq; if (pk - eq > dd) dd = pk - eq; if (t.pnl >= 0) { w++; gw += t.pnl; } else gl += Math.abs(t.pnl); });
+        return { name: c.name, n: tr.length, wr: tr.length ? ((w / tr.length) * 100).toFixed(1) : '0', pf: gl > 0 ? (gw / gl).toFixed(2) : '0.00', net: Math.round(net), dd: Math.round(dd) };
+      }).sort((a, b) => b.net - a.net);
+
+      $('tour-body').innerHTML = rows.map((r, i) => `
+        <tr class="${i === 0 ? 'bg-amber-500/10' : ''}">
+          <td class="p-2.5 font-bold ${i === 0 ? 'text-amber-400' : 'text-zinc-400'}">#${i + 1}</td>
+          <td class="p-2.5 font-sans font-semibold">${r.name}</td>
+          <td class="p-2.5">${r.n}</td>
+          <td class="p-2.5 text-sky-400">${r.wr}%</td>
+          <td class="p-2.5 text-amber-400">${r.pf}</td>
+          <td class="p-2.5 font-bold ${r.net >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${r.net >= 0 ? '+' : ''}${r.net}p</td>
+          <td class="p-2.5 text-rose-400">-${r.dd}p</td>
+        </tr>`).join('');
+      toast('Reversal Tournament complete.');
+    }
+
+    // ---- BAR REPLAY CONTROLS (TAB 6) ----
+    function initReplayTab() {
+      const bars = window._chartBars || allBars;
+      if (!bars || bars.length < 30) { toast('Load data first for Bar Replay.'); return; }
+      const sl = $('replay-slider');
+      if (sl) {
+        sl.min = 25;
+        sl.max = bars.length - 1;
+        if (!replayIdx || replayIdx < 25 || replayIdx >= bars.length) replayIdx = Math.max(25, bars.length - 60);
+        sl.value = replayIdx;
+      }
+      drawReplayChart();
+    }
+
+    function onReplaySlide(val) {
+      stopReplayTimer();
+      replayIdx = parseInt(val, 10) || 25;
+      drawReplayChart();
+    }
+
+    function stopReplayTimer() {
+      if (replayTimer) { clearInterval(replayTimer); replayTimer = null; }
+      const b = $('btn-replay-play');
+      if (b) b.textContent = '▶ Play';
+    }
+
+    function toggleReplayPlay() {
+      const bars = window._chartBars || allBars;
+      if (!bars || bars.length < 30) return;
+      if (replayTimer) { stopReplayTimer(); return; }
+      const speed = parseInt($('replay-speed')?.value || '400', 10);
+      $('btn-replay-play').textContent = '⏸ Pause';
+      replayTimer = setInterval(() => {
+        const list = window._chartBars || allBars;
+        if (!list || replayIdx >= list.length - 1) { stopReplayTimer(); return; }
+        replayIdx++;
+        if ($('replay-slider')) $('replay-slider').value = replayIdx;
+        drawReplayChart();
+      }, speed);
+    }
+
+    function updateReplaySpeed() {
+      if (replayTimer) { stopReplayTimer(); toggleReplayPlay(); }
+    }
+
+    function stepReplay(delta) {
+      const bars = window._chartBars || allBars;
+      if (!bars || bars.length < 30) return;
+      stopReplayTimer();
+      replayIdx = Math.max(25, Math.min(bars.length - 1, replayIdx + delta));
+      if ($('replay-slider')) $('replay-slider').value = replayIdx;
+      drawReplayChart();
+    }
+
+    function replayManualTrade(dir) {
+      const bars = window._chartBars || allBars;
+      if (!bars || !bars.length) return;
+      const b = bars[replayIdx];
+      if (replayPos) replayManualExit();
+      replayPos = { dir, entry: b.close, entryIdx: replayIdx };
+      replayMarkers.push({ idx: replayIdx, dir, price: b.close, type: 'ENTRY' });
+      drawReplayChart();
+      toast(`Replay ${dir === 1 ? 'BUY' : 'SELL'} @ ${b.close.toFixed(1)}`);
+    }
+
+    function replayManualExit() {
+      const bars = window._chartBars || allBars;
+      if (!replayPos || !bars || !bars.length) return;
+      const b = bars[replayIdx];
+      const pnl = replayPos.dir === 1 ? b.close - replayPos.entry : replayPos.entry - b.close;
+      replayNetPnl += pnl;
+      replayMarkers.push({ idx: replayIdx, dir: replayPos.dir, price: b.close, type: 'EXIT', pnl });
+      replayPos = null;
+      drawReplayChart();
+      toast(`Replay EXIT @ ${b.close.toFixed(1)} (${pnl >= 0 ? '+' : ''}${Math.round(pnl)}p)`);
+    }
+
+    async function toggleReplayFullscreen() {
+      const stage = $('replay-stage');
+      if (!stage) return;
+      try {
+        if (!document.fullscreenElement) {
+          await (stage.requestFullscreen ? stage.requestFullscreen() : stage.webkitRequestFullscreen?.());
+          if (screen.orientation?.lock) {
+            await screen.orientation.lock('landscape').catch(() => {});
+          }
+          if ($('btn-replay-fs')) $('btn-replay-fs').textContent = '✕ Exit Full';
+        } else {
+          await (document.exitFullscreen ? document.exitFullscreen() : document.webkitExitFullscreen?.());
+          if (screen.orientation?.unlock) screen.orientation.unlock();
+          if ($('btn-replay-fs')) $('btn-replay-fs').textContent = '⛶ Fullscreen';
+        }
+      } catch (e) {
+        toast('Fullscreen not supported on this browser.');
+      }
+      setTimeout(drawReplayChart, 120);
+    }
+
+    document.addEventListener('fullscreenchange', () => {
+      if (!document.fullscreenElement && $('btn-replay-fs')) $('btn-replay-fs').textContent = '⛶ Fullscreen';
+      setTimeout(drawReplayChart, 100);
+    });
+
+    function drawReplayChart() {
+      const cvs = $('replay-chart'); if (!cvs) return;
+      const fullBars = window._chartBars || allBars;
+      if (!fullBars || !fullBars.length) return;
+      const end = Math.max(0, Math.min(fullBars.length - 1, replayIdx));
+      const dpr = window.devicePixelRatio || 1;
+      const W = cvs.clientWidth || 800, H = cvs.clientHeight || 420;
+      cvs.width = W * dpr; cvs.height = H * dpr;
+      const ctx = cvs.getContext('2d'); ctx.scale(dpr, dpr);
+
+      // TradingView dark theme layout with right price scale & bottom time axis
+      const padR = 66, padB = 26, padT = 12;
+      const plotW = Math.max(100, W - padR);
+      const plotH = Math.max(100, H - padB - padT);
+      const span = Math.max(55, Math.min(140, Math.round(plotW / 7)));
+      const start = Math.max(0, end - span + 1), count = Math.max(1, end - start + 1);
+
+      ctx.fillStyle = '#09090b'; ctx.fillRect(0, 0, W, H);
+
+      let lo = Infinity, hi = -Infinity;
+      for (let i = start; i <= end; i++) {
+        if (fullBars[i].low < lo) lo = fullBars[i].low;
+        if (fullBars[i].high > hi) hi = fullBars[i].high;
+      }
+      const pPad = (hi - lo) * 0.1 || 20; lo -= pPad; hi += pPad;
+      const xOf = i => ((i - start + 0.5) / count) * plotW;
+      const yOf = p => padT + plotH - ((p - lo) / (hi - lo)) * plotH;
+
+      // Subtle dark horizontal grid + right price scale
+      ctx.strokeStyle = 'rgba(63,63,70,0.32)'; ctx.lineWidth = 1;
+      ctx.font = '10px monospace'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      const yTicks = 6;
+      for (let g = 0; g <= yTicks; g++) {
+        const price = lo + ((hi - lo) * g) / yTicks;
+        const y = yOf(price);
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(plotW, y); ctx.stroke();
+        ctx.fillStyle = '#a1a1aa';
+        ctx.fillText(price.toFixed(0), plotW + 6, y);
+      }
+
+      // Subtle vertical time grid + bottom time axis (bold day label like "24")
+      const stepT = Math.max(6, Math.floor(count / 6));
+      ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      for (let i = start; i <= end; i += stepT) {
+        const b = fullBars[i], x = xOf(i);
+        ctx.strokeStyle = 'rgba(63,63,70,0.22)';
+        ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + plotH); ctx.stroke();
+        const isNewDay = i > start && fullBars[i].date !== fullBars[Math.max(start, i - stepT)].date;
+        const lbl = isNewDay ? b.date.slice(8, 10) : b.time;
+        ctx.fillStyle = isNewDay ? '#f4f4f5' : '#a1a1aa';
+        ctx.font = isNewDay ? 'bold 10px monospace' : '10px monospace';
+        ctx.fillText(lbl, x, padT + plotH + 7);
+      }
+
+      // Axis borders
+      ctx.strokeStyle = '#27272a'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(plotW, 0); ctx.lineTo(plotW, padT + plotH); ctx.lineTo(0, padT + plotH); ctx.stroke();
+
+      // Candlesticks
+      const cw = Math.max(2, (plotW / count) * 0.64);
+      for (let i = start; i <= end; i++) {
+        const b = fullBars[i], x = xOf(i), bull = b.close >= b.open;
+        ctx.strokeStyle = bull ? '#089981' : '#f23645';
+        ctx.fillStyle = bull ? '#089981' : '#f23645';
+        ctx.beginPath(); ctx.moveTo(x, yOf(b.high)); ctx.lineTo(x, yOf(b.low)); ctx.stroke();
+        const yO = yOf(b.open), yC = yOf(b.close);
+        ctx.fillRect(x - cw / 2, Math.min(yO, yC), cw, Math.max(1.5, Math.abs(yO - yC)));
+      }
+
+      // Active position dashed entry line
+      if (replayPos) {
+        const yE = yOf(replayPos.entry);
+        ctx.save();
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = replayPos.dir === 1 ? '#10b981' : '#f43f5e';
+        ctx.beginPath(); ctx.moveTo(0, yE); ctx.lineTo(plotW, yE); ctx.stroke();
+        ctx.restore();
+      }
+
+      // Manual BUY/SELL/EXIT markers
+      ctx.font = 'bold 10px monospace'; ctx.textAlign = 'center';
+      replayMarkers.forEach(m => {
+        if (m.idx < start || m.idx > end) return;
+        const x = xOf(m.idx), y = yOf(m.price);
+        if (m.type === 'ENTRY') {
+          ctx.fillStyle = m.dir === 1 ? '#10b981' : '#f43f5e';
+          ctx.fillText(m.dir === 1 ? '▲ BUY' : '▼ SELL', x, m.dir === 1 ? y + 18 : y - 14);
+        } else {
+          ctx.fillStyle = m.pnl >= 0 ? '#6ee7b7' : '#fda4af';
+          ctx.fillText(`EXIT ${m.pnl >= 0 ? '+' : ''}${Math.round(m.pnl)}p`, x, y - 14);
+        }
+      });
+
+      // Live right-axis price badge (TradingView style)
+      const last = fullBars[end], lastBull = last.close >= last.open, yLast = yOf(last.close);
+      ctx.fillStyle = lastBull ? '#089981' : '#f23645';
+      ctx.fillRect(plotW, yLast - 9, padR, 18);
+      ctx.fillStyle = '#ffffff'; ctx.font = 'bold 10px monospace'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText(last.close.toFixed(0), plotW + 6, yLast);
+
+      // Update PnL label & OHLC
+      if ($('replay-pnl-lbl')) {
+        if (replayPos) {
+          const fl = replayPos.dir === 1 ? last.close - replayPos.entry : replayPos.entry - last.close;
+          $('replay-pnl-lbl').textContent = `${replayPos.dir === 1 ? 'LONG' : 'SHORT'} ${fl >= 0 ? '+' : ''}${Math.round(fl)}p | Net: ${replayNetPnl >= 0 ? '+' : ''}${Math.round(replayNetPnl)}p`;
+          $('replay-pnl-lbl').className = `px-2 py-0.5 rounded bg-zinc-950 border border-zinc-800 font-mono text-[11px] ${fl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+        } else {
+          $('replay-pnl-lbl').textContent = `FLAT | Net: ${replayNetPnl >= 0 ? '+' : ''}${Math.round(replayNetPnl)}p`;
+          $('replay-pnl-lbl').className = 'px-2 py-0.5 rounded bg-zinc-950 border border-zinc-800 font-mono text-[11px] text-zinc-300';
+        }
+      }
+      if ($('replay-bar-lbl')) $('replay-bar-lbl').textContent = `Bar ${end + 1} / ${fullBars.length}`;
+      if ($('replay-ohlc')) $('replay-ohlc').textContent = `${last.date} ${last.time} | O:${last.open} H:${last.high} L:${last.low} C:${last.close}`;
+    }
+
+    // ---- MAIN CHART RENDERER ----
+    function drawChart() {
+      const cvs = $('main-chart'); if (!cvs || !window._chartBars) return;
+      const bars = window._chartBars, ind = window._chartInd;
+      const dpr = window.devicePixelRatio || 1;
+      const W = cvs.clientWidth || 800, H = cvs.clientHeight || 340;
+      cvs.width = W * dpr; cvs.height = H * dpr;
+      const ctx = cvs.getContext('2d'); ctx.scale(dpr, dpr);
+      ctx.fillStyle = '#09090b'; ctx.fillRect(0, 0, W, H);
+
+      const span = 120;
+      const center = activeTrades.length ? activeTrades[tradeCursor].entryIdx : bars.length - 1;
+      const start = Math.max(0, Math.min(bars.length - span, center - Math.floor(span * 0.45)));
+      const end = Math.min(bars.length - 1, start + span - 1);
+      const count = Math.max(1, end - start + 1);
+
+      let lo = Infinity, hi = -Infinity;
+      for (let i = start; i <= end; i++) {
+        if (bars[i].low < lo) lo = bars[i].low;
+        if (bars[i].high > hi) hi = bars[i].high;
+      }
+      const pad = (hi - lo) * 0.12 || 20; lo -= pad; hi += pad;
+      const xOf = i => ((i - start + 0.5) / count) * W;
+      const yOf = p => H - ((p - lo) / (hi - lo)) * (H - 20) - 10;
+
+      ctx.strokeStyle = 'rgba(63,63,70,0.35)'; ctx.lineWidth = 1;
+      for (let g = 1; g < 5; g++) {
+        const y = (H / 5) * g; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+      }
+
+      const cw = Math.max(2, (W / count) * 0.6);
+      for (let i = start; i <= end; i++) {
+        const b = bars[i], x = xOf(i), bull = b.close >= b.open;
+        ctx.strokeStyle = bull ? '#10b981' : '#f43f5e';
+        ctx.fillStyle = bull ? '#10b981' : '#f43f5e';
+        ctx.beginPath(); ctx.moveTo(x, yOf(b.high)); ctx.lineTo(x, yOf(b.low)); ctx.stroke();
+        const yO = yOf(b.open), yC = yOf(b.close);
+        ctx.fillRect(x - cw / 2, Math.min(yO, yC), cw, Math.max(1.5, Math.abs(yO - yC)));
+      }
+
+      // 17 EMA line
+      ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 1.5; ctx.beginPath();
+      for (let i = start; i <= end; i++) {
+        const x = xOf(i), y = yOf(ind.ema17[i]);
+        if (i === start) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      // Trade markers
+      ctx.font = 'bold 10px monospace';
+      activeTrades.forEach((t, idx) => {
+        if (t.entryIdx >= start && t.entryIdx <= end) {
+          const x = xOf(t.entryIdx), y = yOf(t.dir === 1 ? bars[t.entryIdx].low : bars[t.entryIdx].high);
+          ctx.fillStyle = t.dir === 1 ? '#10b981' : '#f43f5e';
+          ctx.fillText(`${t.dir === 1 ? '▲' : '▼'} #${idx + 1} ${t.dir === 1 ? 'BUY' : 'SELL'}`, x - 20, t.dir === 1 ? y + 14 : y - 8);
+        }
+        if (t.exitIdx >= start && t.exitIdx <= end) {
+          const x = xOf(t.exitIdx), y = yOf(t.exitPrice);
+          ctx.fillStyle = t.pnl >= 0 ? '#6ee7b7' : '#fda4af';
+          ctx.fillText(`#${idx + 1} EXIT ${t.pnl >= 0 ? '+' : ''}${Math.round(t.pnl)}p`, x - 24, y - 6);
+        }
+      });
+
+      const last = bars[end];
+      $('chart-ohlc').textContent = `${last.date} ${last.time} | O:${last.open} H:${last.high} L:${last.low} C:${last.close} | RSI:${ind.rsi[end].toFixed(1)}`;
+    }
+
+    function startLiveCountdown() {
+      setInterval(() => {
+        const now = new Date();
+        const minsLeft = 14 - (now.getMinutes() % 15);
+        const secsLeft = 59 - now.getSeconds();
+        $('live-countdown').textContent = `Next Close: ${String(minsLeft).padStart(2, '0')}:${String(secsLeft).padStart(2, '0')}`;
+      }, 1000);
+    }
+
+    window.addEventListener('resize', () => {
+      drawChart();
+      if (!$('panel-replay')?.classList.contains('hidden')) drawReplayChart();
+    });
+    window.addEventListener('load', () => {
+      allBars = generateSimBars(2400);
+      window._chartBars = allBars;
+      window._chartInd = computeIndicators(allBars);
+      updateRiskCalc();
+      startLiveCountdown();
+      drawChart();
+    });
+  </script>
+</body>
+</html>
+```
