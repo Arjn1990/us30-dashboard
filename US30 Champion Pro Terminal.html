@@ -1,0 +1,1091 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>US30 Champion Pro Terminal</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { background: #09090b; color: #f4f4f5; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; }
+    .tab-btn.active { background: #f59e0b; color: #09090b; font-weight: 700; }
+    .booster-btn.on { background: rgba(16, 185, 129, 0.16); border-color: #10b981; color: #6ee7b7; }
+    canvas { display: block; width: 100%; height: 100%; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #18181b; }
+    ::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 3px; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- TOP HEADER -->
+  <header class="sticky top-0 z-30 bg-zinc-950/95 backdrop-blur border-b border-zinc-800 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+    <div class="flex items-center gap-2">
+      <div class="w-7 h-7 rounded-md bg-amber-500 text-zinc-950 font-black text-xs flex items-center justify-center">YM</div>
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="text-sm font-bold tracking-tight">US30 Champion Pro</h1>
+          <span id="data-badge" class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[10px] font-mono">SIM 15m</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <label class="cursor-pointer px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-semibold flex items-center gap-1.5">
+        📂 Import CSV
+        <input id="csv-input" type="file" accept=".csv,.txt" class="hidden" />
+      </label>
+      <button id="btn-sound" onclick="toggleSignalSound()" class="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs">
+        🔇 Sound
+      </button>
+    </div>
+  </header>
+
+  <!-- NAVIGATION -->
+  <nav class="sticky top-[53px] z-20 bg-zinc-900/95 border-b border-zinc-800 px-3 py-2 flex gap-1.5 overflow-x-auto">
+    <button onclick="switchTab('chart')" id="tab-chart" class="tab-btn active shrink-0 px-3 py-1.5 rounded-lg text-xs border border-zinc-700 bg-zinc-800 text-zinc-200">1. 📈 Champion Chart</button>
+    <button onclick="switchTab('tuner')" id="tab-tuner" class="tab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs border border-zinc-700 bg-zinc-800 text-zinc-200">2. 🏆 Boosters & Tuner</button>
+    <button onclick="switchTab('risk')" id="tab-risk" class="tab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs border border-zinc-700 bg-zinc-800 text-zinc-200">3. 🧮 Risk & Journal</button>
+    <button onclick="switchTab('curves')" id="tab-curves" class="tab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs border border-zinc-700 bg-zinc-800 text-zinc-200">4. 🧬 Curve Lab</button>
+    <button onclick="switchTab('combos')" id="tab-combos" class="tab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs border border-zinc-700 bg-zinc-800 text-zinc-200">5. ⚡ Reversal Combos</button>
+  </nav>
+
+  <!-- MAIN CONTENT -->
+  <main class="flex-1 p-3 max-w-7xl w-full mx-auto space-y-3">
+
+    <!-- ================= TAB 1: CHAMPION CHART ================= -->
+    <section id="panel-chart" class="space-y-3">
+
+      <!-- LIVE SIGNAL RADAR -->
+      <div class="p-3 rounded-xl bg-zinc-900/90 border border-zinc-800 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2 text-xs">
+          <span id="radar-status" class="px-2 py-0.5 rounded-full bg-zinc-800 border border-zinc-700 font-mono text-[11px] text-zinc-300">📡 SCANNING</span>
+          <span class="text-sky-400 font-mono text-[11px]" id="radar-countdown">⏱ Next Close: 00:00</span>
+          <span id="radar-checks" class="text-[11px] font-mono text-zinc-400">Move: – | Band: – | RSI: – | Vol: –</span>
+        </div>
+        <div id="radar-ticket" class="text-[11px] font-mono text-amber-300">Load real CSV or wait for signal close</div>
+      </div>
+
+      <!-- CONTROLS -->
+      <div class="p-3 rounded-xl bg-zinc-900/80 border border-zinc-800 grid grid-cols-2 md:grid-cols-6 gap-2 text-xs">
+        <div class="col-span-2">
+          <label class="text-[10px] text-amber-400 font-bold uppercase block mb-1">Active Strategy Engine</label>
+          <select id="sel-engine" onchange="runChampionEngine()" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-xs">
+            <option value="CHAMP_VWAP">👑 #1 VWAP ±2σ Climax + RSI(14) + Vol Spike</option>
+            <option value="SWEEP_ATR">#2 20-Bar Liquidity Sweep + ATR Expansion</option>
+            <option value="ELITE_FUSION">#1+#2 Elite Fusion (Climax + Sweep)</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="text-[10px] text-zinc-400 font-bold uppercase block mb-1">Test Window</label>
+          <select id="sel-window" onchange="onWindowChange('main')" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-xs">
+            <option value="1M">Latest Month (1M)</option>
+            <option value="3M" selected>Latest Quarter (3M)</option>
+            <option value="1Y">Latest Year (1Y)</option>
+            <option value="ALL">Full Archive (All)</option>
+            <option value="CUSTOM">Custom Date Range</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="text-[10px] text-zinc-400 font-bold uppercase block mb-1">Exit Mode</label>
+          <select id="sel-exit" onchange="runChampionEngine()" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-xs">
+            <option value="BE_ATR" selected>BE + ATR Runner</option>
+            <option value="PARTIAL">50% @ 2R + Trail</option>
+            <option value="RR25">Fixed 1:2.5</option>
+            <option value="RR30">Fixed 1:3.0</option>
+          </select>
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-[10px] text-zinc-400 font-bold uppercase">Base SL (pts)</label>
+            <label class="flex items-center gap-1 text-[10px] text-amber-300 cursor-pointer"><input id="auto-sl" type="checkbox" onchange="runChampionEngine()" />AUTO</label>
+          </div>
+          <input id="inp-sl" type="number" value="65" min="15" max="300" step="5" onchange="runChampionEngine()" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-xs font-mono" />
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-[10px] text-zinc-400 font-bold uppercase">Prior Move %</label>
+            <label class="flex items-center gap-1 text-[10px] text-amber-300 cursor-pointer"><input id="auto-move" type="checkbox" onchange="runChampionEngine()" />AUTO</label>
+          </div>
+          <input id="inp-move" type="number" value="0.55" min="0" max="5" step="0.05" onchange="runChampionEngine()" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-xs font-mono" />
+        </div>
+
+        <!-- Custom Date Range Row -->
+        <div id="custom-date-row" class="hidden col-span-2 md:col-span-6 flex flex-wrap items-center gap-2 pt-1 border-t border-zinc-800/80">
+          <span class="text-[10px] text-amber-400 font-bold uppercase">Custom Dates:</span>
+          <input id="date-from" type="date" onchange="runChampionEngine()" class="bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-xs font-mono" />
+          <span class="text-zinc-500 text-xs">to</span>
+          <input id="date-to" type="date" onchange="runChampionEngine()" class="bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-xs font-mono" />
+        </div>
+        <div class="col-span-2 md:col-span-6 flex justify-end pt-1">
+          <button onclick="runChampionEngine()" class="px-4 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold text-xs">
+            🔍 Scan / Run Test
+          </button>
+        </div>
+      </div>
+
+      <!-- BOOSTER PILLS -->
+      <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+        <span class="text-zinc-400 font-semibold mr-1">🚀 Boosters:</span>
+        <button id="b-pyr" onclick="toggleBooster('pyr')" class="booster-btn px-2 py-1 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-300">🔥 Safe Pyramid</button>
+        <button id="b-atr" onclick="toggleBooster('atr')" class="booster-btn px-2 py-1 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-300">📏 Dynamic ATR SL</button>
+        <button id="b-wide" onclick="toggleBooster('wide')" class="booster-btn px-2 py-1 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-300">🚀 Wide Runner</button>
+        <button id="b-wick" onclick="toggleBooster('wick')" class="booster-btn px-2 py-1 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-300">🕯️ Absorption Wick</button>
+        <button id="b-adx" onclick="toggleBooster('adx')" class="booster-btn px-2 py-1 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-300">🛡️ ADX Shield</button>
+      </div>
+
+      <!-- KPI ROW -->
+      <div class="grid grid-cols-2 md:grid-cols-5 gap-2">
+        <div class="p-3 rounded-xl bg-zinc-900 border border-zinc-800">
+          <div class="text-[10px] text-zinc-400 uppercase">Net Profit</div>
+          <div id="kpi-net" class="text-lg font-black font-mono text-zinc-100">0p</div>
+        </div>
+        <div class="p-3 rounded-xl bg-zinc-900 border border-zinc-800">
+          <div class="text-[10px] text-zinc-400 uppercase">Trades</div>
+          <div id="kpi-trades" class="text-lg font-black font-mono text-zinc-100">0</div>
+        </div>
+        <div class="p-3 rounded-xl bg-zinc-900 border border-zinc-800">
+          <div class="text-[10px] text-zinc-400 uppercase">Win Rate</div>
+          <div id="kpi-wr" class="text-lg font-black font-mono text-sky-400">0%</div>
+        </div>
+        <div class="p-3 rounded-xl bg-zinc-900 border border-zinc-800">
+          <div class="text-[10px] text-zinc-400 uppercase">Profit Factor</div>
+          <div id="kpi-pf" class="text-lg font-black font-mono text-amber-400">0.00</div>
+        </div>
+        <div class="p-3 rounded-xl bg-zinc-900 border border-zinc-800 col-span-2 md:col-span-1">
+          <div class="text-[10px] text-zinc-400 uppercase">Max Drawdown</div>
+          <div id="kpi-dd" class="text-lg font-black font-mono text-rose-400">0p</div>
+        </div>
+      </div>
+
+      <!-- CHART CONTAINER -->
+      <div class="rounded-xl bg-zinc-950 border border-zinc-800 overflow-hidden">
+        <div class="px-3 py-2 bg-zinc-900/90 border-b border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex items-center gap-1.5">
+            <button onclick="stepTrade(-1)" class="px-2 py-1 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700">← Prev</button>
+            <span id="trade-cursor-lbl" class="px-2 py-1 rounded bg-zinc-950 border border-zinc-800 font-mono text-zinc-300">0 / 0</span>
+            <button onclick="stepTrade(1)" class="px-2 py-1 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700">Next →</button>
+            <button onclick="jumpBestTrade()" class="px-2 py-1 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-semibold">★ Best Move</button>
+            <button onclick="resetChartTrades()" class="px-2 py-1 rounded bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 font-semibold">✕ Reset</button>
+          </div>
+          <div id="chart-ohlc" class="font-mono text-[11px] text-zinc-400">–</div>
+        </div>
+        <div class="h-[340px] relative">
+          <canvas id="main-chart"></canvas>
+        </div>
+      </div>
+
+      <!-- TRADE HISTORY LEDGER -->
+      <div class="rounded-xl bg-zinc-900 border border-zinc-800 overflow-hidden">
+        <div class="px-3 py-2 bg-zinc-900 border-b border-zinc-800 flex items-center justify-between">
+          <h3 class="text-xs font-bold uppercase tracking-wide text-amber-400">📜 Trade History Ledger (Click any row to inspect on chart)</h3>
+          <span id="ledger-count" class="text-[11px] font-mono text-zinc-400">0 trades</span>
+        </div>
+        <div class="max-h-72 overflow-auto">
+          <table class="w-full text-left text-xs font-mono">
+            <thead class="sticky top-0 bg-zinc-950 text-zinc-400 text-[10px] uppercase border-b border-zinc-800">
+              <tr>
+                <th class="p-2">#</th>
+                <th class="p-2">Entry Time</th>
+                <th class="p-2">Dir</th>
+                <th class="p-2">Entry</th>
+                <th class="p-2">Exit Time</th>
+                <th class="p-2">Exit</th>
+                <th class="p-2">Reason</th>
+                <th class="p-2 text-right">P&L (pts)</th>
+              </tr>
+            </thead>
+            <tbody id="trade-ledger-body" class="divide-y divide-zinc-800/70"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 2: BOOSTERS & TUNER ================= -->
+    <section id="panel-tuner" class="hidden space-y-3">
+      <div class="p-4 rounded-xl bg-zinc-900 border border-zinc-800 space-y-3">
+        <h2 class="text-sm font-bold text-amber-400">🏆 Institutional Profit Boosters (Synced with Tab 1)</h2>
+        <div class="grid md:grid-cols-2 gap-2 text-xs">
+          <label class="flex items-center gap-2 p-2.5 rounded-lg bg-zinc-950 border border-zinc-800 cursor-pointer">
+            <input type="checkbox" id="chk-pyr" onchange="syncBoosterChk('pyr', this.checked)" />
+            <span><b>🔥 Safe Pyramid:</b> Add +0.5× at +1.5R & lock stop at +0.65R</span>
+          </label>
+          <label class="flex items-center gap-2 p-2.5 rounded-lg bg-zinc-950 border border-zinc-800 cursor-pointer">
+            <input type="checkbox" id="chk-atr" onchange="syncBoosterChk('atr', this.checked)" />
+            <span><b>📏 Dynamic ATR SL:</b> 1.45× ATR(14), clamped 35–115 pts</span>
+          </label>
+          <label class="flex items-center gap-2 p-2.5 rounded-lg bg-zinc-950 border border-zinc-800 cursor-pointer">
+            <input type="checkbox" id="chk-wide" onchange="syncBoosterChk('wide', this.checked)" />
+            <span><b>🚀 Wide Runner Trail:</b> 2.3× ATR trail after +2.2R</span>
+          </label>
+          <label class="flex items-center gap-2 p-2.5 rounded-lg bg-zinc-950 border border-zinc-800 cursor-pointer">
+            <input type="checkbox" id="chk-wick" onchange="syncBoosterChk('wick', this.checked)" />
+            <span><b>🕯️ Absorption Wick:</b> Requires ≥28% rejection wick</span>
+          </label>
+          <label class="flex items-center gap-2 p-2.5 rounded-lg bg-zinc-950 border border-zinc-800 cursor-pointer">
+            <input type="checkbox" id="chk-adx" onchange="syncBoosterChk('adx', this.checked)" />
+            <span><b>🛡️ ADX Trend Shield:</b> Skip if ADX(14) > 35 & rising</span>
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 3: RISK & JOURNAL ================= -->
+    <section id="panel-risk" class="hidden space-y-3">
+      <div class="p-4 rounded-xl bg-zinc-900 border border-zinc-800 space-y-3">
+        <h2 class="text-sm font-bold text-amber-400">🧮 Position Size & Risk Calculator</h2>
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+          <div>
+            <label class="text-[10px] text-zinc-400 uppercase block mb-1">Account Balance ($)</label>
+            <input id="rc-bal" type="number" value="50000" oninput="updateRiskCalc()" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 font-mono" />
+          </div>
+          <div>
+            <label class="text-[10px] text-zinc-400 uppercase block mb-1">Risk Per Trade (%)</label>
+            <input id="rc-pct" type="number" value="1.0" step="0.1" oninput="updateRiskCalc()" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 font-mono" />
+          </div>
+          <div>
+            <label class="text-[10px] text-zinc-400 uppercase block mb-1">Stop Loss (pts)</label>
+            <input id="rc-sl" type="number" value="65" oninput="updateRiskCalc()" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 font-mono" />
+          </div>
+          <div>
+            <label class="text-[10px] text-zinc-400 uppercase block mb-1">$ Per Point</label>
+            <input id="rc-ptv" type="number" value="5" oninput="updateRiskCalc()" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 font-mono" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-2 pt-2">
+          <div class="p-3 rounded-lg bg-zinc-950 border border-zinc-800">
+            <div class="text-[10px] text-zinc-400">Max Risk ($)</div>
+            <div id="rc-risk-usd" class="text-base font-bold font-mono text-rose-400">$500</div>
+          </div>
+          <div class="p-3 rounded-lg bg-zinc-950 border border-zinc-800">
+            <div class="text-[10px] text-zinc-400">Position Size (Lots/Contracts)</div>
+            <div id="rc-qty" class="text-base font-bold font-mono text-amber-400">1.54</div>
+          </div>
+          <div class="p-3 rounded-lg bg-zinc-950 border border-zinc-800">
+            <div class="text-[10px] text-zinc-400">Target @ 1:2.5 ($)</div>
+            <div id="rc-tp-usd" class="text-base font-bold font-mono text-emerald-400">$1,250</div>
+          </div>
+          <div class="p-3 rounded-lg bg-zinc-950 border border-zinc-800">
+            <div class="text-[10px] text-zinc-400">R:R Ratio</div>
+            <div id="rc-rr" class="text-base font-bold font-mono text-sky-400">1 : 2.5</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 4: CURVE LAB ================= -->
+    <section id="panel-curves" class="hidden space-y-3">
+      <div class="p-3 rounded-xl bg-zinc-900 border border-zinc-800 flex flex-wrap items-end justify-between gap-2 text-xs">
+        <div class="flex flex-wrap items-end gap-2">
+          <div>
+            <label class="text-[10px] text-zinc-400 uppercase block mb-1">Test Window</label>
+            <select id="cl-window" onchange="onWindowChange('curve')" class="bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-xs">
+              <option value="1M">Latest Month (1M)</option>
+              <option value="3M" selected>Latest Quarter (3M)</option>
+              <option value="1Y">Latest Year (1Y)</option>
+              <option value="ALL">Full Archive (All)</option>
+              <option value="CUSTOM">Custom Date Range</option>
+            </select>
+          </div>
+          <div id="cl-custom-dates" class="hidden flex items-center gap-1">
+            <input id="cl-date-from" type="date" class="bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-xs font-mono" />
+            <span class="text-zinc-500">–</span>
+            <input id="cl-date-to" type="date" class="bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-xs font-mono" />
+          </div>
+          <div>
+            <label class="text-[10px] text-zinc-400 uppercase block mb-1">Pattern Width</label>
+            <select id="cl-width" class="bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-xs">
+              <option value="16">16 Bars</option>
+              <option value="24" selected>24 Bars</option>
+              <option value="32">32 Bars</option>
+              <option value="MULTI">Multi-Scale (16+24+32)</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-[10px] text-emerald-400 uppercase block mb-1">LONG Sim (r)</label>
+            <div class="flex items-center gap-1">
+              <input id="cl-sim-l" type="number" value="0.80" step="0.02" min="0.65" max="0.95" class="w-16 bg-zinc-950 border border-zinc-700 rounded-lg px-1.5 py-1.5 text-xs font-mono" />
+              <label class="flex items-center gap-1 text-[10px] text-emerald-300 cursor-pointer"><input id="cl-auto-l" type="checkbox" checked />AUTO</label>
+            </div>
+          </div>
+          <div>
+            <label class="text-[10px] text-rose-400 uppercase block mb-1">SHORT Sim (r)</label>
+            <div class="flex items-center gap-1">
+              <input id="cl-sim-s" type="number" value="0.80" step="0.02" min="0.65" max="0.95" class="w-16 bg-zinc-950 border border-zinc-700 rounded-lg px-1.5 py-1.5 text-xs font-mono" />
+              <label class="flex items-center gap-1 text-[10px] text-rose-300 cursor-pointer"><input id="cl-auto-s" type="checkbox" checked />AUTO</label>
+            </div>
+          </div>
+          <div>
+            <label class="text-[10px] text-zinc-400 uppercase block mb-1">Ranking</label>
+            <select id="cl-rank" class="bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-xs">
+              <option value="EDGE">Edge + Frequency</option>
+              <option value="COUNT">Pure Repetition Count</option>
+            </select>
+          </div>
+        </div>
+        <button onclick="discoverMotifs()" class="px-3.5 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold text-xs">
+          🧬 Discover Top 3 LONG & SHORT
+        </button>
+      </div>
+
+      <div id="cl-live-match" class="hidden p-2.5 rounded-lg bg-zinc-900 border border-sky-500/40 text-xs font-mono text-sky-300"></div>
+
+      <div class="grid md:grid-cols-2 gap-3">
+        <div class="space-y-2">
+          <div class="flex items-center justify-between px-1">
+            <h3 class="text-xs font-bold text-emerald-400 uppercase">Top 3 Bullish (LONG) Motifs</h3>
+            <span id="cl-badge-l" class="text-[11px] font-mono text-emerald-300"></span>
+          </div>
+          <div id="cl-long-cards" class="space-y-2"></div>
+        </div>
+        <div class="space-y-2">
+          <div class="flex items-center justify-between px-1">
+            <h3 class="text-xs font-bold text-rose-400 uppercase">Top 3 Bearish (SHORT) Motifs</h3>
+            <span id="cl-badge-s" class="text-[11px] font-mono text-rose-300"></span>
+          </div>
+          <div id="cl-short-cards" class="space-y-2"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 5: REVERSAL COMBOS ================= -->
+    <section id="panel-combos" class="hidden space-y-3">
+      <div class="p-3 rounded-xl bg-zinc-900 border border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div>
+          <h2 class="text-sm font-bold text-amber-400">⚡ 5-Combo Strong Reversal Tournament</h2>
+          <p class="text-[11px] text-zinc-400">Compares Combos A–E head-to-head on your active Test Window & Stop Loss.</p>
+        </div>
+        <button onclick="runReversalTournament()" class="px-3.5 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold text-xs">
+          🏆 Run Tournament
+        </button>
+      </div>
+
+      <div class="rounded-xl bg-zinc-900 border border-zinc-800 overflow-x-auto">
+        <table class="w-full text-left text-xs font-mono">
+          <thead class="bg-zinc-950 text-zinc-400 text-[10px] uppercase border-b border-zinc-800">
+            <tr>
+              <th class="p-2.5">Rank</th>
+              <th class="p-2.5">Combination</th>
+              <th class="p-2.5">Trades</th>
+              <th class="p-2.5">Win %</th>
+              <th class="p-2.5">PF</th>
+              <th class="p-2.5">Net Pts</th>
+              <th class="p-2.5">Max DD</th>
+              <th class="p-2.5">Action</th>
+            </tr>
+          </thead>
+          <tbody id="tour-body" class="divide-y divide-zinc-800/70"></tbody>
+        </table>
+      </div>
+    </section>
+
+  </main>
+
+  <div id="toast" class="fixed bottom-4 right-4 hidden px-3 py-2 rounded-lg bg-zinc-900 border border-amber-500/50 text-amber-300 text-xs font-mono shadow-lg z-50"></div>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    let allBars = [], activeTrades = [], tradeCursor = 0, soundOn = false;
+    let lastDiscoveredMotifs = { LONG: [], SHORT: [] }, lastTourTrades = {};
+    const boosters = { pyr: false, atr: false, wide: false, wick: false, adx: false };
+
+    const toast = msg => {
+      const t = $('toast'); if (!t) return;
+      t.textContent = msg; t.classList.remove('hidden');
+      clearTimeout(window._toastT);
+      window._toastT = setTimeout(() => t.classList.add('hidden'), 2600);
+    };
+
+    function switchTab(name) {
+      ['chart', 'tuner', 'risk', 'curves', 'combos'].forEach(k => {
+        const p = $('panel-' + k), b = $('tab-' + k);
+        if (p) p.classList.toggle('hidden', k !== name);
+        if (b) b.classList.toggle('active', k === name);
+      });
+      if (name === 'chart') setTimeout(drawChart, 40);
+    }
+
+    function toggleSignalSound() {
+      soundOn = !soundOn;
+      const b = $('btn-sound');
+      if (b) b.textContent = soundOn ? '🔊 Sound' : '🔇 Sound';
+      toast(soundOn ? 'Sound alerts ON' : 'Sound alerts OFF');
+    }
+
+    function toggleBooster(key) {
+      boosters[key] = !boosters[key];
+      const pill = $('b-' + key), chk = $('chk-' + key);
+      if (pill) pill.classList.toggle('on', boosters[key]);
+      if (chk) chk.checked = boosters[key];
+      runChampionEngine();
+    }
+
+    function syncBoosterChk(key, val) {
+      boosters[key] = val;
+      const pill = $('b-' + key);
+      if (pill) pill.classList.toggle('on', val);
+      runChampionEngine();
+    }
+
+    function normDate(d) {
+      return String(d || '').replace(/\./g, '-').slice(0, 10);
+    }
+
+    function onWindowChange(src) {
+      if (src === 'main') {
+        const w = $('sel-window').value;
+        $('custom-date-row').classList.toggle('hidden', w !== 'CUSTOM');
+        runChampionEngine();
+      } else {
+        const w = $('cl-window').value;
+        $('cl-custom-dates').classList.toggle('hidden', w !== 'CUSTOM');
+      }
+    }
+
+    function getWindowBars(win, isCurve = false) {
+      if (win === '1M') return allBars.slice(-2200);
+      if (win === '3M') return allBars.slice(-6500);
+      if (win === '1Y') return allBars.slice(-24000);
+      if (win === 'CUSTOM') {
+        const f = isCurve ? $('cl-date-from').value : $('date-from').value;
+        const t = isCurve ? $('cl-date-to').value : $('date-to').value;
+        return allBars.filter(b => {
+          const d = normDate(b.date);
+          return (!f || d >= f) && (!t || d <= t);
+        });
+      }
+      return allBars;
+    }
+
+    // ---- SIMULATED FALLBACK DATA ----
+    function generateSimBars(n = 3000) {
+      const bars = [];
+      let p = 43200, seed = 42;
+      const rand = () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; };
+      const start = new Date('2026-01-01T00:00:00Z');
+      for (let i = 0; i < n; i++) {
+        const dt = new Date(start.getTime() + i * 15 * 60000);
+        const wave = Math.sin(i / 48) * 18 + Math.cos(i / 14) * 12;
+        const chg = wave + (rand() - 0.5) * 90;
+        const o = p, c = p + chg;
+        const h = Math.max(o, c) + rand() * 35;
+        const l = Math.min(o, c) - rand() * 35;
+        const v = Math.round(600 + rand() * 1400 + (Math.abs(chg) > 50 ? 1500 : 0));
+        bars.push({
+          date: dt.toISOString().slice(0, 10),
+          time: dt.toISOString().slice(11, 16),
+          open: +o.toFixed(1), high: +h.toFixed(1), low: +l.toFixed(1), close: +c.toFixed(1), volume: v
+        });
+        p = c;
+      }
+      return bars;
+    }
+
+    // ---- CSV IMPORTER ----
+    $('csv-input').addEventListener('change', e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        try {
+          const lines = ev.target.result.split(/\r?\n/).filter(l => l.trim());
+          const parsed = [];
+          for (let i = 0; i < lines.length; i++) {
+            const cols = lines[i].split(/[,\t;]/).map(s => s.trim().replace(/^"|"$/g, ''));
+            if (cols.length < 5) continue;
+            // Support MT5 (<DATE>\t<TIME>\t<OPEN>...) and TradingView (time,open,high,low,close,vol)
+            let dateStr = '', timeStr = '00:00', o, h, l, c, v = 1000;
+            if (!isNaN(parseFloat(cols[2])) && cols[0].match(/^\d{4}[.\-/]\d{2}[.\-/]\d{2}$/) && cols[1].includes(':')) {
+              dateStr = normDate(cols[0]); timeStr = cols[1].slice(0, 5);
+              o = parseFloat(cols[2]); h = parseFloat(cols[3]); l = parseFloat(cols[4]); c = parseFloat(cols[5]);
+              v = parseFloat(cols[6]) || 1000;
+            } else {
+              const dtRaw = cols[0];
+              if (dtRaw.toLowerCase().includes('time') || dtRaw.toLowerCase().includes('date')) continue;
+              if (/^\d+$/.test(dtRaw)) {
+                const d = new Date((parseInt(dtRaw) > 1e11 ? parseInt(dtRaw) : parseInt(dtRaw) * 1000));
+                dateStr = d.toISOString().slice(0, 10); timeStr = d.toISOString().slice(11, 16);
+              } else {
+                dateStr = normDate(dtRaw);
+                const m = dtRaw.match(/(\d{2}:\d{2})/);
+                if (m) timeStr = m[1];
+              }
+              o = parseFloat(cols[1]); h = parseFloat(cols[2]); l = parseFloat(cols[3]); c = parseFloat(cols[4]);
+              v = parseFloat(cols[5]) || 1000;
+            }
+            if ([o, h, l, c].some(isNaN)) continue;
+            parsed.push({ date: dateStr, time: timeStr, open: o, high: h, low: l, close: c, volume: v });
+          }
+          if (parsed.length < 40) { toast('CSV had too few valid OHLC rows.'); return; }
+          allBars = parsed;
+          const b = $('data-badge');
+          if (b) { b.textContent = `CSV ${parsed.length}b`; b.className = 'px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-mono'; }
+          toast(`Loaded ${parsed.length} candles. Tap "Scan / Run Test" to backtest.`);
+          const wBars = getWindowBars($('sel-window').value);
+          if (wBars.length >= 40) {
+            window._chartBars = wBars;
+            window._chartInd = getIndicators(wBars);
+            activeTrades = [];
+            tradeCursor = 0;
+            updateKPIs([]);
+            renderTradeLedger([]);
+            updateLiveSignalRadar(wBars, window._chartInd, parseFloat($('inp-move').value) || 0.55);
+            drawChart();
+          }
+        } catch (err) {
+          toast('CSV parse error: ' + err.message);
+        }
+      };
+      reader.readAsText(file);
+    });
+
+    // ---- INDICATORS ----
+    function getIndicators(bars) {
+      const n = bars.length;
+      const vwap = new Array(n), vwU = new Array(n), vwL = new Array(n);
+      const bbU = new Array(n), bbL = new Array(n), ema17 = new Array(n);
+      const rsi = new Array(n), atr = new Array(n), adx = new Array(n), vAvg = new Array(n);
+      const macdH = new Array(n), stochK = new Array(n), stochD = new Array(n), cci = new Array(n);
+      let cpv = 0, cp2v = 0, cv = 0, ag = 0, al = 0, atrV = 0, e17 = bars[0].close;
+      let e12 = bars[0].close, e26 = bars[0].close, sig = 0;
+      let sTR = 0, sPDM = 0, sMDM = 0, adxV = 20;
+
+      for (let i = 0; i < n; i++) {
+        const b = bars[i];
+        const tp = (b.high + b.low + b.close) / 3;
+        const v = Math.max(1, b.volume || 1);
+        if (i === 0 || b.date !== bars[i - 1].date) { cpv = 0; cp2v = 0; cv = 0; }
+        cpv += tp * v; cp2v += tp * tp * v; cv += v;
+        const vw = cpv / cv, sd = Math.sqrt(Math.max(0, cp2v / cv - vw * vw));
+        vwap[i] = vw; vwU[i] = vw + 2 * sd; vwL[i] = vw - 2 * sd;
+
+        e17 = i === 0 ? b.close : e17 + (2 / 18) * (b.close - e17); ema17[i] = e17;
+        e12 = i === 0 ? b.close : e12 + (2 / 13) * (b.close - e12);
+        e26 = i === 0 ? b.close : e26 + (2 / 27) * (b.close - e26);
+        const mLine = e12 - e26; sig = i === 0 ? mLine : sig + (2 / 10) * (mLine - sig);
+        macdH[i] = mLine - sig;
+
+        const tr = i === 0 ? (b.high - b.low) : Math.max(b.high - b.low, Math.abs(b.high - bars[i - 1].close), Math.abs(b.low - bars[i - 1].close));
+        atrV = i === 0 ? tr : (atrV * 13 + tr) / 14; atr[i] = atrV;
+
+        if (i > 0) {
+          const chg = b.close - bars[i - 1].close;
+          const g = chg > 0 ? chg : 0, l = chg < 0 ? -chg : 0;
+          if (i <= 14) { ag += g / 14; al += l / 14; } else { ag = (ag * 13 + g) / 14; al = (al * 13 + l) / 14; }
+          rsi[i] = al < 1e-9 ? 100 : 100 - 100 / (1 + ag / al);
+
+          const upM = b.high - bars[i - 1].high, dnM = bars[i - 1].low - b.low;
+          const pdm = (upM > dnM && upM > 0) ? upM : 0, mdm = (dnM > upM && dnM > 0) ? dnM : 0;
+          sTR = i <= 14 ? sTR + tr : sTR - sTR / 14 + tr;
+          sPDM = i <= 14 ? sPDM + pdm : sPDM - sPDM / 14 + pdm;
+          sMDM = i <= 14 ? sMDM + mdm : sMDM - sMDM / 14 + mdm;
+          if (i >= 14 && sTR > 1e-9) {
+            const pdi = 100 * sPDM / sTR, mdi = 100 * sMDM / sTR;
+            const dx = (pdi + mdi) > 1e-9 ? 100 * Math.abs(pdi - mdi) / (pdi + mdi) : 0;
+            adxV = i === 14 ? dx : (adxV * 13 + dx) / 14;
+          }
+        } else rsi[i] = 50;
+        adx[i] = adxV;
+
+        const w0 = Math.max(0, i - 19), len = i - w0 + 1;
+        let sumC = 0, sumV = 0, sumTP = 0;
+        for (let k = w0; k <= i; k++) { sumC += bars[k].close; sumV += Math.max(1, bars[k].volume || 1); sumTP += (bars[k].high + bars[k].low + bars[k].close) / 3; }
+        const mc = sumC / len, mtp = sumTP / len;
+        let vC = 0, md = 0;
+        for (let k = w0; k <= i; k++) { vC += (bars[k].close - mc) ** 2; md += Math.abs((bars[k].high + bars[k].low + bars[k].close) / 3 - mtp); }
+        const sdc = Math.sqrt(vC / len);
+        bbU[i] = mc + 2.2 * sdc; bbL[i] = mc - 2.2 * sdc; vAvg[i] = sumV / len;
+        cci[i] = (md / len) > 1e-9 ? (tp - mtp) / (0.015 * (md / len)) : 0;
+
+        const r0 = Math.max(0, i - 13); let rLo = 100, rHi = 0;
+        for (let k = r0; k <= i; k++) { if (rsi[k] < rLo) rLo = rsi[k]; if (rsi[k] > rHi) rHi = rsi[k]; }
+        stochK[i] = (rHi - rLo) > 0.01 ? ((rsi[i] - rLo) / (rHi - rLo)) * 100 : 50;
+        stochD[i] = (stochK[i] + (stochK[i - 1] ?? stochK[i]) + (stochK[i - 2] ?? stochK[i])) / 3;
+      }
+      return { vwap, vwU, vwL, bbU, bbL, ema17, rsi, atr, adx, vAvg, macdH, stochK, stochD, cci };
+    }
+
+    function simTrade(bars, ind, i, dir, exitMode, baseSl) {
+      const en = bars[i].close, isL = dir === 'LONG';
+      const slPts = boosters.atr ? Math.max(35, Math.min(115, Math.round(Math.max(10, ind.atr[i]) * 1.45))) : baseSl;
+      let stop = isL ? en - slPts : en + slPts, beDone = false, pyrDone = false, mfe = 0, exitIdx = Math.min(bars.length - 1, i + 45), exitP = bars[exitIdx].close, reason = 'TIME';
+      const tpMult = exitMode === 'RR30' ? 3.0 : (exitMode === 'RR25' ? 2.5 : 0);
+      const tpP = tpMult ? (isL ? en + slPts * tpMult : en - slPts * tpMult) : 0;
+
+      for (let k = i + 1; k < Math.min(bars.length, i + 60); k++) {
+        const bk = bars[k];
+        mfe = Math.max(mfe, isL ? bk.high - en : en - bk.low);
+        if (tpMult && ((isL && bk.high >= tpP) || (!isL && bk.low <= tpP))) { exitIdx = k; exitP = tpP; reason = 'TP'; break; }
+        if ((isL && bk.low <= stop) || (!isL && bk.high >= stop)) { exitIdx = k; exitP = stop; reason = pyrDone ? 'PYR+TRAIL' : (beDone ? 'TRAIL' : 'SL'); break; }
+        if (exitMode === 'BE_ATR' || exitMode === 'PARTIAL') {
+          if (!beDone && ((isL && bk.high >= en + slPts * 1.35) || (!isL && bk.low <= en - slPts * 1.35))) {
+            beDone = true; stop = isL ? Math.max(stop, en + 4) : Math.min(stop, en - 4);
+          }
+          if (boosters.pyr && !pyrDone && ((isL && bk.high >= en + slPts * 1.5) || (!isL && bk.low <= en - slPts * 1.5))) {
+            pyrDone = true; beDone = true; stop = isL ? Math.max(stop, en + slPts * 0.65) : Math.min(stop, en - slPts * 0.65);
+          }
+          if (beDone) {
+            const mult = (boosters.wide && mfe >= slPts * 2.2) ? 2.3 : 1.8;
+            const td = Math.max(slPts * 0.72, Math.max(15, ind.atr[k]) * mult);
+            stop = isL ? Math.max(stop, bk.high - td) : Math.min(stop, bk.low + td);
+          }
+        }
+      }
+      const rawPnl = isL ? exitP - en : en - exitP;
+      const pnl = Math.round(pyrDone ? rawPnl * 1.35 : rawPnl);
+      return { entryIdx: i, exitIdx, dir, entry: en, exit: exitP, pnl, reason, entryTime: `${bars[i].date} ${bars[i].time}`, exitTime: `${bars[exitIdx].date} ${bars[exitIdx].time}` };
+    }
+
+    function calcStats(trades) {
+      let net = 0, wins = 0, gp = 0, gl = 0, eq = 0, peak = 0, dd = 0;
+      for (const t of trades) {
+        net += t.pnl; if (t.pnl > 0) { wins++; gp += t.pnl; } else gl += Math.abs(t.pnl);
+        eq += t.pnl; if (eq > peak) peak = eq; if (peak - eq > dd) dd = peak - eq;
+      }
+      return { count: trades.length, net, wr: trades.length ? (wins / trades.length) * 100 : 0, pf: gl > 0 ? gp / gl : (gp > 0 ? 9.99 : 0), dd };
+    }
+
+    function updateLiveSignalRadar(bars, ind, moveMin) {
+      const i = bars.length - 1; if (i < 25) return;
+      const b = bars[i];
+      let hi = -Infinity, lo = Infinity;
+      for (let k = i - 20; k <= i; k++) { if (bars[k].high > hi) hi = bars[k].high; if (bars[k].low < lo) lo = bars[k].low; }
+      const drop = ((hi - b.low) / Math.max(1, hi)) * 100, rise = ((b.high - lo) / Math.max(1, lo)) * 100;
+      const band = (b.low <= ind.bbL[i] || b.low <= ind.vwL[i]) ? 'LOW' : ((b.high >= ind.bbU[i] || b.high >= ind.vwU[i]) ? 'HIGH' : 'MID');
+      const vRatio = (b.volume || 1) / Math.max(1, ind.vAvg[i]);
+      const el = $('radar-checks');
+      if (el) el.textContent = `Move: -${drop.toFixed(2)}% / +${rise.toFixed(2)}% | Band: ${band} | RSI: ${ind.rsi[i].toFixed(1)} | Vol: ${vRatio.toFixed(2)}×`;
+      const tk = $('radar-ticket');
+      if (tk) tk.textContent = `Last: ${b.date} ${b.time} • Close ${b.close.toFixed(1)} • Prior≥${moveMin}%`;
+    }
+
+    function runChampionEngine() {
+      const bars = getWindowBars($('sel-window').value);
+      if (bars.length < 40) return;
+      const ind = getIndicators(bars);
+      const engine = $('sel-engine').value, exitMode = $('sel-exit').value;
+      const autoSl = $('auto-sl')?.checked, autoMv = $('auto-move')?.checked;
+
+      const evalParams = (slVal, mvVal) => {
+        const list = []; let cooldown = 0;
+        for (let i = 22; i < bars.length - 2; i++) {
+          if (i < cooldown) continue;
+          const b = bars[i], bp = bars[i - 1];
+          if (boosters.adx && ind.adx[i] > 35 && ind.adx[i] > ind.adx[i - 1]) continue;
+          let hi20 = -Infinity, lo20 = Infinity, pHi = -Infinity, pLo = Infinity;
+          for (let k = i - 20; k <= i; k++) { if (bars[k].high > hi20) hi20 = bars[k].high; if (bars[k].low < lo20) lo20 = bars[k].low; }
+          for (let k = i - 20; k < i; k++) { if (bars[k].high > pHi) pHi = bars[k].high; if (bars[k].low < pLo) pLo = bars[k].low; }
+          const drop = ((hi20 - b.low) / Math.max(1, hi20)) * 100, rise = ((b.high - lo20) / Math.max(1, lo20)) * 100;
+          const volSpk = b.volume >= ind.vAvg[i] * 1.35 || bp.volume >= ind.vAvg[i - 1] * 1.35;
+          const rng = Math.max(0.01, b.high - b.low);
+
+          const cL = drop >= mvVal && volSpk && (b.low <= ind.bbL[i] || b.low <= ind.vwL[i]) && b.close > b.open && ind.rsi[i] <= 38;
+          const cS = rise >= mvVal && volSpk && (b.high >= ind.bbU[i] || b.high >= ind.vwU[i]) && b.close < b.open && ind.rsi[i] >= 62;
+          const sL = drop >= mvVal && rng >= ind.atr[i] * 1.05 && b.low < pLo && b.close > pLo && b.close > b.open;
+          const sS = rise >= mvVal && rng >= ind.atr[i] * 1.05 && b.high > pHi && b.close < pHi && b.close < b.open;
+
+          let dir = null;
+          if (engine === 'CHAMP_VWAP') dir = cL ? 'LONG' : (cS ? 'SHORT' : null);
+          else if (engine === 'SWEEP_ATR') dir = sL ? 'LONG' : (sS ? 'SHORT' : null);
+          else dir = (cL && (b.low <= pLo * 1.001 || rng >= ind.atr[i] * 0.95)) ? 'LONG' : ((cS && (b.high >= pHi * 0.999 || rng >= ind.atr[i] * 0.95)) ? 'SHORT' : null);
+
+          if (dir && boosters.wick) {
+            const wick = dir === 'LONG' ? (Math.min(b.open, b.close) - b.low) / rng : (b.high - Math.max(b.open, b.close)) / rng;
+            if (wick < 0.28) dir = null;
+          }
+          if (dir) {
+            const t = simTrade(bars, ind, i, dir, exitMode, slVal);
+            list.push(t); cooldown = t.exitIdx + 4;
+          }
+        }
+        return list;
+      };
+
+      let baseSl = parseFloat($('inp-sl').value) || 65;
+      let moveMin = parseFloat($('inp-move').value) || 0.55;
+      let trades;
+
+      if (autoSl || autoMv) {
+        const slGrid = autoSl ? [40, 50, 65, 80, 100] : [baseSl];
+        const mvGrid = autoMv ? [0.25, 0.40, 0.55, 0.70, 0.90] : [moveMin];
+        let bestScore = -Infinity, bestTrades = [], bestSl = baseSl, bestMv = moveMin;
+        for (const s of slGrid) {
+          for (const m of mvGrid) {
+            const tr = evalParams(s, m);
+            const st = calcStats(tr);
+            const score = tr.length >= 3 ? (st.net * Math.min(2.5, Math.max(0.4, st.pf))) / (1 + st.dd / 500) : -1e9;
+            if (score > bestScore) { bestScore = score; bestTrades = tr; bestSl = s; bestMv = m; }
+          }
+        }
+        baseSl = bestSl; moveMin = bestMv; trades = bestTrades;
+        $('inp-sl').value = baseSl; $('inp-move').value = moveMin.toFixed(2);
+        toast(`Auto-Optimal: SL ${baseSl}p • Prior Move ${moveMin.toFixed(2)}%`);
+      } else {
+        trades = evalParams(baseSl, moveMin);
+      }
+
+      window._chartBars = bars; window._chartInd = ind;
+      activeTrades = trades; tradeCursor = trades.length ? trades.length - 1 : 0;
+      updateKPIs(trades); renderTradeLedger(trades); updateLiveSignalRadar(bars, ind, moveMin); drawChart();
+    }
+
+    function updateKPIs(trades) {
+      const s = calcStats(trades);
+      const nEl = $('kpi-net'); nEl.textContent = `${s.net >= 0 ? '+' : ''}${s.net}p`;
+      nEl.className = `text-lg font-black font-mono ${s.net >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+      $('kpi-trades').textContent = s.count;
+      $('kpi-wr').textContent = `${s.wr.toFixed(1)}%`;
+      $('kpi-pf').textContent = s.pf.toFixed(2);
+      $('kpi-dd').textContent = `-${s.dd}p`;
+      $('trade-cursor-lbl').textContent = trades.length ? `${tradeCursor + 1} / ${trades.length}` : '0 / 0';
+    }
+
+    function renderTradeLedger(trades) {
+      const tb = $('trade-ledger-body'); if (!tb) return;
+      $('ledger-count').textContent = `${trades.length} trades`;
+      tb.innerHTML = trades.map((t, idx) => `
+        <tr onclick="jumpToTrade(${idx})" class="hover:bg-zinc-800/70 cursor-pointer ${idx === tradeCursor ? 'bg-amber-500/10' : ''}">
+          <td class="p-2 text-zinc-400">#${idx + 1}</td>
+          <td class="p-2">${t.entryTime}</td>
+          <td class="p-2 font-bold ${t.dir === 'LONG' ? 'text-emerald-400' : 'text-rose-400'}">${t.dir}</td>
+          <td class="p-2">${t.entry.toFixed(1)}</td>
+          <td class="p-2">${t.exitTime}</td>
+          <td class="p-2">${t.exit.toFixed(1)}</td>
+          <td class="p-2 text-zinc-400">${t.reason}</td>
+          <td class="p-2 text-right font-bold ${t.pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${t.pnl >= 0 ? '+' : ''}${t.pnl}p</td>
+        </tr>
+      `).join('');
+    }
+
+    function jumpToTrade(idx) { tradeCursor = idx; $('trade-cursor-lbl').textContent = `${idx + 1} / ${activeTrades.length}`; renderTradeLedger(activeTrades); drawChart(); }
+    function stepTrade(d) { if (!activeTrades.length) return; tradeCursor = Math.max(0, Math.min(activeTrades.length - 1, tradeCursor + d)); jumpToTrade(tradeCursor); }
+    function jumpBestTrade() {
+      if (!activeTrades.length) return;
+      let bi = 0; activeTrades.forEach((t, i) => { if (t.pnl > activeTrades[bi].pnl) bi = i; });
+      jumpToTrade(bi);
+    }
+
+    function resetChartTrades() {
+      activeTrades = [];
+      tradeCursor = 0;
+      updateKPIs([]);
+      renderTradeLedger([]);
+      drawChart();
+      toast('Chart trade marks cleared.');
+    }
+
+    // ---- CHART RENDERER ----
+    function drawChart() {
+      const cvs = $('main-chart'); if (!cvs || !window._chartBars) return;
+      const bars = window._chartBars, ind = window._chartInd;
+      const dpr = window.devicePixelRatio || 1;
+      const W = cvs.clientWidth || 800, H = cvs.clientHeight || 340;
+      cvs.width = W * dpr; cvs.height = H * dpr;
+      const ctx = cvs.getContext('2d'); ctx.scale(dpr, dpr);
+      ctx.fillStyle = '#09090b'; ctx.fillRect(0, 0, W, H);
+
+      const span = 120;
+      const center = activeTrades.length ? activeTrades[tradeCursor].entryIdx : bars.length - 1;
+      const start = Math.max(0, Math.min(bars.length - span, center - Math.floor(span * 0.45)));
+      const end = Math.min(bars.length - 1, start + span - 1);
+      const count = Math.max(1, end - start + 1);
+
+      let lo = Infinity, hi = -Infinity;
+      for (let i = start; i <= end; i++) { if (bars[i].low < lo) lo = bars[i].low; if (bars[i].high > hi) hi = bars[i].high; }
+      const pad = (hi - lo) * 0.1 || 20; lo -= pad; hi += pad;
+      const xOf = i => ((i - start + 0.5) / count) * W;
+      const yOf = p => H - ((p - lo) / (hi - lo)) * (H - 20) - 10;
+
+      // Grid lines
+      ctx.strokeStyle = 'rgba(63,63,70,0.35)'; ctx.lineWidth = 1;
+      for (let g = 1; g < 5; g++) { const y = (H / 5) * g; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+
+      // VWAP & EMA17
+      const drawLine = (arr, col, dash = []) => {
+        ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = 1.2; ctx.setLineDash(dash); ctx.beginPath();
+        for (let i = start; i <= end; i++) { const x = xOf(i), y = yOf(arr[i]); if (i === start) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
+        ctx.stroke(); ctx.restore();
+      };
+      drawLine(ind.vwU, 'rgba(244,63,94,0.45)', [4, 4]);
+      drawLine(ind.vwL, 'rgba(16,185,129,0.45)', [4, 4]);
+      drawLine(ind.vwap, '#38bdf8');
+      drawLine(ind.ema17, '#4ade80');
+
+      // Candles
+      const cw = Math.max(2, (W / count) * 0.62);
+      for (let i = start; i <= end; i++) {
+        const b = bars[i], x = xOf(i), bull = b.close >= b.open;
+        ctx.strokeStyle = bull ? '#10b981' : '#f43f5e'; ctx.fillStyle = bull ? '#10b981' : '#f43f5e';
+        ctx.beginPath(); ctx.moveTo(x, yOf(b.high)); ctx.lineTo(x, yOf(b.low)); ctx.stroke();
+        const yO = yOf(b.open), yC = yOf(b.close);
+        ctx.fillRect(x - cw / 2, Math.min(yO, yC), cw, Math.max(1.5, Math.abs(yO - yC)));
+      }
+
+      // Trade markers: ▲ #N BUY / ▼ #N SELL + dashed line + #N EXIT ±XXp
+      ctx.font = 'bold 10px ui-monospace, monospace';
+      activeTrades.forEach((t, idx) => {
+        if (t.exitIdx < start || t.entryIdx > end) return;
+        const x1 = xOf(t.entryIdx), y1 = yOf(t.entry), x2 = xOf(t.exitIdx), y2 = yOf(t.exit);
+        const isL = t.dir === 'LONG', win = t.pnl >= 0;
+        ctx.save();
+        ctx.strokeStyle = win ? 'rgba(16,185,129,0.8)' : 'rgba(244,63,94,0.8)';
+        ctx.setLineDash([4, 3]); ctx.lineWidth = idx === tradeCursor ? 2 : 1.2;
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+        ctx.restore();
+
+        ctx.fillStyle = isL ? '#34d399' : '#fb7185';
+        ctx.fillText(`${isL ? '▲' : '▼'} #${idx + 1} ${isL ? 'BUY' : 'SELL'}`, x1 - 18, isL ? yOf(bars[t.entryIdx].low) + 14 : yOf(bars[t.entryIdx].high) - 6);
+        ctx.fillStyle = win ? '#6ee7b7' : '#fda4af';
+        ctx.fillText(`#${idx + 1} EXIT ${t.pnl >= 0 ? '+' : ''}${t.pnl}p`, x2 - 22, isL ? yOf(bars[t.exitIdx].high) - 8 : yOf(bars[t.exitIdx].low) + 14);
+      });
+
+      const last = bars[end];
+      $('chart-ohlc').textContent = `${last.date} ${last.time} | O:${last.open} H:${last.high} L:${last.low} C:${last.close} | RSI:${ind.rsi[end].toFixed(1)}`;
+    }
+
+    // ---- TAB 4: CURVE LAB (WITH SEPARATE AUTO-OPTIMAL SIMILARITY) ----
+    function zNorm(arr) {
+      const m = arr.reduce((a, b) => a + b, 0) / arr.length;
+      const sd = Math.sqrt(arr.reduce((a, b) => a + (b - m) ** 2, 0) / arr.length) || 1;
+      return arr.map(v => (v - m) / sd);
+    }
+    function pearson(a, b) {
+      let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s / a.length;
+    }
+
+    function discoverMotifs() {
+      const bars = getWindowBars($('cl-window').value, true);
+      if (bars.length < 100) { toast('Need at least 100 bars for Curve Lab.'); return; }
+      const ind = getIndicators(bars);
+      const wChoice = $('cl-width').value;
+      const widths = wChoice === 'MULTI' ? [16, 24, 32] : [parseInt(wChoice)];
+      const autoL = $('cl-auto-l').checked, autoS = $('cl-auto-s').checked;
+      const rankMode = $('cl-rank').value;
+      const baseSl = parseFloat($('inp-sl').value) || 65, exitMode = $('sel-exit').value;
+
+      const cands = [];
+      for (const W of widths) {
+        for (let i = W + 2; i < bars.length - 30; i += 4) {
+          const mids = []; let hi = -Infinity, lo = Infinity;
+          for (let k = i - W + 1; k <= i; k++) {
+            mids.push((bars[k].open + bars[k].close) / 2);
+            if (bars[k].high > hi) hi = bars[k].high; if (bars[k].low < lo) lo = bars[k].low;
+          }
+          if (hi - lo < ind.atr[i] * 0.8) continue;
+          const mv = ((hi - lo) / Math.max(1, lo)) * 100;
+          // resample to 16 pts
+          const curve = [];
+          for (let j = 0; j < 16; j++) curve.push(mids[Math.floor((j / 15) * (mids.length - 1))]);
+          cands.push({ i, W, mv, z: zNorm(curve) });
+        }
+      }
+
+      const evalForSim = (dir, sim) => {
+        const used = new Set(), clusters = [];
+        for (let a = 0; a < Math.min(cands.length, 450); a += 3) {
+          const seed = cands[a];
+          if (used.has(seed.i)) continue;
+          const members = []; let lastIdx = -999;
+          for (const c of cands) {
+            if (c.W !== seed.W || c.i - lastIdx < seed.W) continue;
+            if (pearson(seed.z, c.z) >= sim) { members.push(c); lastIdx = c.i; }
+          }
+          if (members.length < 8) continue;
+          members.forEach(m => used.add(m.i));
+          const trades = members.map(m => simTrade(bars, ind, m.i, dir, exitMode, baseSl));
+          const st = calcStats(trades);
+          const mid = Math.floor(trades.length / 2);
+          const h1 = calcStats(trades.slice(0, mid)).net, h2 = calcStats(trades.slice(mid)).net;
+          const avgMv = members.reduce((x, m) => x + m.mv, 0) / members.length;
+          const score = rankMode === 'COUNT' ? members.length : st.net * Math.sqrt(Math.min(members.length, 60)) * (h1 > 0 && h2 > 0 ? 1.2 : 0.7);
+          clusters.push({ dir, W: seed.W, sim, count: members.length, avgMv, z: seed.z, st, h1, h2, trades, score });
+        }
+        return clusters.sort((a, b) => b.score - a.score).slice(0, 3);
+      };
+
+      const findBestSim = (dir, isAuto, manualVal) => {
+        if (!isAuto) return { sim: manualVal, list: evalForSim(dir, manualVal) };
+        let best = { sim: manualVal, list: [], score: -Infinity };
+        for (const r of [0.68, 0.72, 0.76, 0.80, 0.84, 0.88]) {
+          const list = evalForSim(dir, r);
+          const sc = list.length ? list[0].score : -Infinity;
+          if (sc > best.score) best = { sim: r, list, score: sc };
+        }
+        return best;
+      };
+
+      const resL = findBestSim('LONG', autoL, parseFloat($('cl-sim-l').value) || 0.80);
+      const resS = findBestSim('SHORT', autoS, parseFloat($('cl-sim-s').value) || 0.80);
+      $('cl-sim-l').value = resL.sim.toFixed(2); $('cl-sim-s').value = resS.sim.toFixed(2);
+      $('cl-badge-l').textContent = `Optimal r* = ${resL.sim.toFixed(2)}`;
+      $('cl-badge-s').textContent = `Optimal r* = ${resS.sim.toFixed(2)}`;
+      lastDiscoveredMotifs = { LONG: resL.list, SHORT: resS.list };
+
+      const renderCards = (list, elId, color) => {
+        const el = $(elId);
+        if (!list.length) { el.innerHTML = `<div class="p-4 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-zinc-400">No strong motifs found. Try lowering similarity or selecting a wider window.</div>`; return; }
+        el.innerHTML = list.map((m, idx) => {
+          const mn = Math.min(...m.z), mx = Math.max(...m.z), rng = mx - mn || 1;
+          const pts = m.z.map((v, k) => `${(k / (m.z.length - 1)) * 220},${52 - ((v - mn) / rng) * 44}`).join(' ');
+          return `
+            <div class="p-3 rounded-xl bg-zinc-900 border border-zinc-800 space-y-2">
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-bold ${color === 'emerald' ? 'text-emerald-400' : 'text-rose-400'}">#${idx + 1} ${m.dir} Motif (${m.W}b) • r=${m.sim.toFixed(2)}</span>
+                <span class="px-1.5 py-0.5 rounded bg-zinc-800 text-amber-300 font-mono text-[10px]">${m.count}× Repeats • ${m.avgMv.toFixed(2)}%</span>
+              </div>
+              <svg viewBox="0 0 220 58" class="w-full h-14 bg-zinc-950 rounded-lg border border-zinc-800">
+                <polyline fill="none" stroke="${color === 'emerald' ? '#10b981' : '#f43f5e'}" stroke-width="2" points="${pts}" />
+              </svg>
+              <div class="grid grid-cols-4 gap-1 text-center font-mono text-[11px]">
+                <div class="p-1.5 rounded bg-zinc-950 border border-zinc-800"><div class="text-[9px] text-zinc-500">WIN %</div><div class="text-sky-400 font-bold">${m.st.wr.toFixed(0)}%</div></div>
+                <div class="p-1.5 rounded bg-zinc-950 border border-zinc-800"><div class="text-[9px] text-zinc-500">PF</div><div class="text-amber-400 font-bold">${m.st.pf.toFixed(2)}</div></div>
+                <div class="p-1.5 rounded bg-zinc-950 border border-zinc-800"><div class="text-[9px] text-zinc-500">NET</div><div class="${m.st.net >= 0 ? 'text-emerald-400' : 'text-rose-400'} font-bold">${m.st.net >= 0 ? '+' : ''}${m.st.net}p</div></div>
+                <div class="p-1.5 rounded bg-zinc-950 border border-zinc-800"><div class="text-[9px] text-zinc-500">H1/H2</div><div class="${m.h1 > 0 && m.h2 > 0 ? 'text-emerald-400' : 'text-zinc-400'} font-bold">${m.h1 > 0 && m.h2 > 0 ? 'PASS ✓' : 'MIX'}</div></div>
+              </div>
+              <div class="flex gap-2">
+                <button onclick="plotMotif('${m.dir}', ${idx})" class="flex-1 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-[11px] font-semibold">📈 Inspect on Chart</button>
+                <button onclick="matchLiveMotif('${m.dir}', ${idx})" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 text-[11px]">🔍 Match Live</button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      };
+
+      renderCards(resL.list, 'cl-long-cards', 'emerald');
+      renderCards(resS.list, 'cl-short-cards', 'rose');
+      toast('Curve discovery complete!');
+    }
+
+    function plotMotif(dir, idx) {
+      const m = lastDiscoveredMotifs[dir][idx]; if (!m) return;
+      window._chartBars = getWindowBars($('cl-window').value, true);
+      window._chartInd = getIndicators(window._chartBars);
+      activeTrades = m.trades; tradeCursor = m.trades.length - 1;
+      updateKPIs(activeTrades); renderTradeLedger(activeTrades); switchTab('chart');
+      toast(`Plotted #${idx + 1} ${dir} Motif (${m.count} occurrences)`);
+    }
+
+    function matchLiveMotif(dir, idx) {
+      const m = lastDiscoveredMotifs[dir][idx]; if (!m || allBars.length < m.W) return;
+      const tail = allBars.slice(-m.W).map(b => (b.open + b.close) / 2);
+      const rs = []; for (let j = 0; j < 16; j++) rs.push(tail[Math.floor((j / 15) * (tail.length - 1))]);
+      const corr = pearson(m.z, zNorm(rs)) * 100;
+      const box = $('cl-live-match');
+      box.classList.remove('hidden');
+      box.textContent = `🔍 Live Match vs #${idx + 1} ${dir} Motif (${m.W}b): ${corr.toFixed(1)}% correlation right now`;
+    }
+
+    // ---- TAB 5: 5-COMBO REVERSAL TOURNAMENT ----
+    function runReversalTournament() {
+      const bars = getWindowBars($('sel-window').value);
+      const ind = getIndicators(bars);
+      const baseSl = parseFloat($('inp-sl').value) || 65, exitMode = $('sel-exit').value, moveMin = parseFloat($('inp-move').value) || 0.55;
+      const defs = [
+        { id: 'A', name: 'Combo A: VWAP ±2σ + RSI Div + Vol', fn: i => {
+          const b = bars[i], bp = bars[i - 1], vol = b.volume >= ind.vAvg[i] * 1.4 || bp.volume >= ind.vAvg[i - 1] * 1.4;
+          if (vol && (b.low <= ind.bbL[i] || b.low <= ind.vwL[i]) && b.close > b.open && ind.rsi[i] <= 36) return 'LONG';
+          if (vol && (b.high >= ind.bbU[i] || b.high >= ind.vwU[i]) && b.close < b.open && ind.rsi[i] >= 64) return 'SHORT';
+          return null;
+        }},
+        { id: 'B', name: 'Combo B: BB(20,2.2) + StochRSI Cross', fn: i => {
+          const b = bars[i];
+          if (b.low <= ind.bbL[i] && ind.stochK[i] > ind.stochD[i] && ind.stochK[i - 1] <= ind.stochD[i - 1] && ind.stochK[i] < 28 && b.close > b.open) return 'LONG';
+          if (b.high >= ind.bbU[i] && ind.stochK[i] < ind.stochD[i] && ind.stochK[i - 1] >= ind.stochD[i - 1] && ind.stochK[i] > 72 && b.close < b.open) return 'SHORT';
+          return null;
+        }},
+        { id: 'C', name: 'Combo C: RSI Extreme + MACD + 17 EMA', fn: i => {
+          const b = bars[i], bp = bars[i - 1];
+          if (ind.rsi[i] <= 38 && ind.macdH[i] > ind.macdH[i - 1] && b.close > ind.ema17[i] && bp.close <= ind.ema17[i - 1]) return 'LONG';
+          if (ind.rsi[i] >= 62 && ind.macdH[i] < ind.macdH[i - 1] && b.close < ind.ema17[i] && bp.close >= ind.ema17[i - 1]) return 'SHORT';
+          return null;
+        }},
+        { id: 'D', name: 'Combo D: Liquidity Sweep + ATR Exp', fn: i => {
+          const b = bars[i]; let pHi = -Infinity, pLo = Infinity;
+          for (let k = i - 20; k < i; k++) { if (bars[k].high > pHi) pHi = bars[k].high; if (bars[k].low < pLo) pLo = bars[k].low; }
+          if ((b.high - b.low) >= ind.atr[i] * 1.15 && b.low < pLo && b.close > pLo && b.close > b.open) return 'LONG';
+          if ((b.high - b.low) >= ind.atr[i] * 1.15 && b.high > pHi && b.close < pHi && b.close < b.open) return 'SHORT';
+          return null;
+        }},
+        { id: 'E', name: 'Combo E: CCI(20) ±150 + Engulfing', fn: i => {
+          const b = bars[i], bp = bars[i - 1];
+          if (ind.cci[i - 1] <= -150 && b.close > b.open && bp.close < bp.open && b.close >= bp.open) return 'LONG';
+          if (ind.cci[i - 1] >= 150 && b.close < b.open && bp.close > bp.open && b.close <= bp.open) return 'SHORT';
+          return null;
+        }}
+      ];
+
+      const rows = defs.map(d => {
+        const trades = []; let cd = 0;
+        for (let i = 22; i < bars.length - 2; i++) {
+          if (i < cd) continue;
+          let hi = -Infinity, lo = Infinity;
+          for (let k = i - 20; k <= i; k++) { if (bars[k].high > hi) hi = bars[k].high; if (bars[k].low < lo) lo = bars[k].low; }
+          const drop = ((hi - bars[i].low) / Math.max(1, hi)) * 100, rise = ((bars[i].high - lo) / Math.max(1, lo)) * 100;
+          const dir = d.fn(i);
+          if ((dir === 'LONG' && drop >= moveMin) || (dir === 'SHORT' && rise >= moveMin)) {
+            const t = simTrade(bars, ind, i, dir, exitMode, baseSl); trades.push(t); cd = t.exitIdx + 6;
+          }
+        }
+        lastTourTrades[d.id] = trades;
+        return { id: d.id, name: d.name, st: calcStats(trades) };
+      }).sort((a, b) => b.st.net - a.st.net);
+
+      $('tour-body').innerHTML = rows.map((r, idx) => `
+        <tr class="hover:bg-zinc-800/60 ${idx === 0 ? 'bg-amber-500/10' : ''}">
+          <td class="p-2.5 font-bold ${idx === 0 ? 'text-amber-400' : 'text-zinc-400'}">#${idx + 1}</td>
+          <td class="p-2.5 font-semibold">${r.name}</td>
+          <td class="p-2.5">${r.st.count}</td>
+          <td class="p-2.5 text-sky-400">${r.st.wr.toFixed(1)}%</td>
+          <td class="p-2.5 text-amber-400">${r.st.pf.toFixed(2)}</td>
+          <td class="p-2.5 font-bold ${r.st.net >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${r.st.net >= 0 ? '+' : ''}${r.st.net}p</td>
+          <td class="p-2.5 text-rose-400">-${r.st.dd}p</td>
+          <td class="p-2.5"><button onclick="plotTourCombo('${r.id}')" class="px-2 py-1 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px]">Plot</button></td>
+        </tr>
+      `).join('');
+      toast('5-Combo Reversal Tournament finished!');
+    }
+
+    function plotTourCombo(id) {
+      activeTrades = lastTourTrades[id] || [];
+      tradeCursor = activeTrades.length ? activeTrades.length - 1 : 0;
+      updateKPIs(activeTrades); renderTradeLedger(activeTrades); switchTab('chart');
+    }
+
+    function updateRiskCalc() {
+      const bal = parseFloat($('rc-bal')?.value) || 50000;
+      const pct = parseFloat($('rc-pct')?.value) || 1;
+      const sl = Math.max(1, parseFloat($('rc-sl')?.value) || 65);
+      const ptv = Math.max(0.01, parseFloat($('rc-ptv')?.value) || 5);
+      const riskUsd = bal * (pct / 100);
+      const qty = riskUsd / (sl * ptv);
+      if ($('rc-risk-usd')) $('rc-risk-usd').textContent = `$${riskUsd.toFixed(0)}`;
+      if ($('rc-qty')) $('rc-qty').textContent = qty.toFixed(2);
+      if ($('rc-tp-usd')) $('rc-tp-usd').textContent = `$${(riskUsd * 2.5).toFixed(0)}`;
+      if ($('rc-rr')) $('rc-rr').textContent = '1 : 2.5';
+    }
+
+    function startLiveCountdown() {
+      const tick = () => {
+        const now = new Date();
+        const sec = (15 - (now.getUTCMinutes() % 15)) * 60 - now.getUTCSeconds();
+        const mm = String(Math.floor(Math.max(0, sec) / 60)).padStart(2, '0');
+        const ss = String(Math.max(0, sec) % 60).padStart(2, '0');
+        const el = $('radar-countdown');
+        if (el) el.textContent = `⏱ Next Close: ${mm}:${ss}`;
+      };
+      tick(); setInterval(tick, 1000);
+    }
+
+    window.addEventListener('resize', drawChart);
+    window.addEventListener('load', () => {
+      allBars = generateSimBars(3000);
+      updateRiskCalc();
+      startLiveCountdown();
+      runChampionEngine();
+    });
+  </script>
+</body>
+</html>
